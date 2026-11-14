@@ -649,6 +649,45 @@
   function setAct(a, dur = 1.5) { cat.act = a; cat.actT = 0; cat.actDur = dur; }
   // a planned jump: a short crouch first. Startled jumps set jumpV directly, with no warning
   function leap(v, crouch = 0.14) { cat.windup = { t: crouch, v }; }
+  // how far t is through [a, b], 0..1, and a soft ease, for the timed moves below
+  const span = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1), smooth = (k) => k * k * (3 - 2 * k);
+  // sleeping breath, about 21 a minute: 0.9 s in, 1.3 s out, 0.6 s still. The head is held so the breath shows in the body,
+  // and every 7 s the tail tip twitches
+  function sleepBreath(p) {
+    const c = T % 2.8, b = c < 0.9 ? smooth(c / 0.9) : 1 - smooth(span(c, 0.9, 2.2));
+    p.sy = 1 + b * 0.022; p.sx = 1 + b * 0.012; p.headY = -b * 3.2; p.blush += b * 0.15;
+    p.tailAmp = 0.3; p.tailPhase = 1 + Math.max(0, Math.sin(Math.PI * span(T % 7, 4.2, 4.5))) * 1.4;
+  }
+  // the laser pounce, timed from real cats: lock on, wiggle the rear, push, arc onto the dot, front paws down, look
+  const PZ = { lock: 0.3, wiggle: [0.45, 1.15], push: 1.25, land: 1.6, settle: 1.78, end: 2.2 };
+  function startPounce() {
+    cat.pz = { tx: laser.x, ty: laser.y, x0: null };
+    cat.dir = Math.sign(laser.x - cat.x) || cat.dir;
+    setAct('pounce', PZ.end);
+  }
+  function updatePounce(dt) {
+    const z = cat.pz, t = cat.actT, s = catScale() * cat.depth;
+    if (!z) { setAct('idle', 0.5); return; }
+    if (t < PZ.wiggle[1]) {
+      // still stalking: keep eyes on the dot, give up and chase again if it gets away
+      if (laser.on) { z.tx = laser.x; z.ty = laser.y; }
+      cat.dir = Math.sign(z.tx - cat.x) || cat.dir;
+      if (laser.on && Math.hypot(z.tx - cat.x, z.ty - cat.y) > 240 * s) { cat.pz = null; cat.chase = 'laser'; goTo(laser.x, null, true, laser.y); }
+      return;
+    }
+    if (t < PZ.land) {
+      if (z.x0 == null) { z.x0 = cat.x; z.y0 = cat.y; z.x1 = U.clamp(z.tx - cat.dir * 42 * s, L.minX, L.maxX); z.y1 = U.clamp(z.ty, L.floorY + 10, L.catY); }
+      const k = smooth(span(t, PZ.push, PZ.land));
+      cat.x = U.lerp(z.x0, z.x1, k); cat.y = U.lerp(z.y0, z.y1, k); cat.depth = depthAt(cat.y);
+      return;
+    }
+    if (!z.landed) { z.landed = true; pounce(true); }
+    if (t >= PZ.end) {
+      cat.pz = null;
+      if (laser.on) { cat.chase = 'laser'; laser.pounceT = 0.5; goTo(laser.x, null, true, laser.y); }
+      else { cat.chase = null; setAct('idle', 0.5); }
+    }
+  }
   function think() {
     if (mode !== 'room') return;
     if (cozy.on) { cozyThink(); return; }
@@ -709,7 +748,10 @@
   function updateCat(dt) {
     const s = catScale();
     // turn side-on to walk, and back to face you when stopping
-    cat.sideK = U.damp(cat.sideK || 0, cat.act === 'walk' && !cat.perch ? 1 : 0, 12, dt);
+    // pounces, hops and the play-bow stretch are side-on moves too
+    cat.landT = Math.max(0, (cat.landT || 0) - dt);
+    const sideOn = (cat.act === 'walk' && !cat.perch) || cat.act === 'pounce' || (cat.act === 'hop' && cat.hop) || cat.landT > 0 || (cat.act === 'stretch' && cat.actT < cat.actDur * 0.82 && !RM);
+    cat.sideK = U.damp(cat.sideK || 0, sideOn ? 1 : 0, 12, dt);
     cat.actT += dt;
     cat.happyT = Math.max(0, cat.happyT - dt);
     cat.squash = U.damp(cat.squash, 0, 10, dt);
@@ -750,10 +792,16 @@
       if (st && !hide.on) updateLaser(dt);
       if (hide.on) hide.t += dt;
       else if (cat.hop) updateHop(dt);
+      else if (cat.act === 'pounce') updatePounce(dt);
       else if (cat.act === 'walk') {
         if (cat.chase === 'ball') { cat.tx = U.clamp(ball.x, L.minX, L.maxX); cat.ty = U.clamp(ball.z, L.floorY + 10, L.catY); }
         if (cat.chase === 'bug') cat.ty = L.catY;
-        if (cat.chase === 'laser') { cat.tx = laser.x; cat.ty = laser.y; cat.actT = 0; if (laser.pounceT <= 0 && Math.hypot(laser.x - cat.x, laser.y - cat.y) < 36 * catScale()) pounce(); }
+        if (cat.chase === 'laser') {
+          cat.tx = laser.x; cat.ty = laser.y; cat.actT = 0;
+          const near = Math.hypot(laser.x - cat.x, laser.y - cat.y);
+          // close enough to stalk it; with reduced motion, the old quick hop at the dot
+          if (laser.pounceT <= 0) { if (RM) { if (near < 36 * catScale()) pounce(); } else if (near < 120 * catScale() * cat.depth) startPounce(); }
+        }
         const dx = cat.tx - cat.x, dy = (cat.ty == null ? L.catY : cat.ty) - cat.y, dist = Math.hypot(dx, dy);
         if (cat.chase === 'ball' && Math.abs(ball.x - cat.x) < 44 * s && ball.h > -30 && Math.abs(dy) < 24) batBall();
         else if (dist < 4 && cat.chase !== 'bug' && cat.chase !== 'laser') { const goal = cat.goal; cat.goal = null; cat.chase = null; setAct('idle', 0.5); goal && goal(); }
@@ -845,10 +893,50 @@
         if (cat.chase === 'laser') { p.eyes = 'sparkle'; p.tailPhase = T * 10; p.sy -= 0.04; }
         p.bob = gb.bob; p.lean = cat.sideK > 0.5 ? 0 : Math.sin(k) * 0.03;
         p.pawLx = Math.sin(k) * 5; p.pawRx = -Math.sin(k) * 5; p.flip = cat.dir < 0 ? -1 : 1;
-        p.gait = cat.gait || 0; p.gaitMode = cat.gaitMode; p.lookX = 0.8; p.tailPhase = k * 0.5;
+        p.gait = cat.gait || 0; p.gaitMode = cat.gaitMode; p.lookX = 0.8;
+        // cats hold the head level while the body rises and falls; the tail trails the stride instead of ticking with it
+        p.headY = -gb.bob * 0.75;
+        const calm = !cat.fast && !cat.chase;
+        p.tailPhase = k * 0.5 - 2.1; if (calm) p.tailAmp = 0.55;
+        // on an unhurried walk, a glance aside every few seconds, with an ear flick
+        if (calm) { const w = cat.actT % 4.5, g = smooth(span(w, 2.6, 2.8)) * (1 - smooth(span(w, 3.2, 3.5))); p.lookX = 0.8 - g * 1.4; p.lookY = g * 0.2; p.headTilt = g * 0.05; p.earTwitchR = Math.max(p.earTwitchR, Math.sin(Math.PI * span(w, 2.65, 2.85)) * 0.9); }
         break;
       }
-      case 'groom': p.pawR = 0.62 + Math.sin(T * 7) * 0.08; p.pawRx = -24; p.headTilt = -0.14; p.tongue = (Math.sin(T * 10) + 1) / 2; p.eyes = 'closed'; break;
+      case 'pounce': {
+        const t = cat.actT, lock = smooth(span(t, 0, PZ.lock)), wig = span(t, PZ.wiggle[0], PZ.wiggle[1]), push = span(t, PZ.wiggle[1], PZ.push),
+          fl = span(t, PZ.push, PZ.land), land = span(t, PZ.land, PZ.settle), rec = span(t, PZ.settle, PZ.end);
+        const crouch = lock * (1 - push), sq = push > 0 && push < 1 ? -0.5 : land > 0 && land < 1 ? 0.9 * (1 - land) : 0;
+        p.flip = cat.dir < 0 ? -1 : 1; p.gait = cat.gait || 0; p.gaitMode = 'walk';
+        p.bob = crouch * 10 - sq * 4; p.sy = 1 - crouch * 0.1 - sq * 0.12; p.sx = 1 + crouch * 0.06 + sq * 0.1;
+        if (t < PZ.wiggle[1]) {
+          // the butt wiggle: the rear rocks about the front paws, quicker and bigger as it builds
+          const wob = t > PZ.wiggle[0] ? Math.sin(2 * Math.PI * (t - PZ.wiggle[0]) * (4 + 3 * wig)) * (0.03 + 0.03 * wig) : 0;
+          p.pitch = crouch * 0.05 + wob; p.pitchAt = 40;
+        } else if (t < PZ.land) {
+          p.gaitMode = 'gallop'; p.gait = 0.55;
+          if (fl > 0) { p.bob -= Math.sin(Math.PI * fl) * 46; p.pitch = -0.22 * Math.cos(Math.PI * fl); p.pitchY = -40; } else { p.pitch = -0.1; p.pitchAt = -40; }
+          p.mouthOpen = 0.5;
+        } else { p.pitch = 0.12 * (1 - land); p.pitchAt = 40; }
+        p.eyes = t > 1.9 ? 'open' : 'sparkle'; p.earDroop = -0.2 * lock * (1 - rec);
+        p.lookX = t < PZ.land ? 0.9 : 0.4; p.lookY = t < PZ.land ? 0.35 : 0.9 * rec; p.headTilt = t > 1.9 ? 0.12 * rec : 0;
+        p.tailPhase = t < PZ.wiggle[1] ? T * (6 + 10 * wig) : T * 3; p.tailAmp = t < PZ.wiggle[1] ? 0.35 + 0.4 * wig : 0.8;
+        break;
+      }
+      case 'groom': {
+        // three licks, then the paw sweeps up over the ear, three more licks, a pause and a blink
+        const t = cat.actT % 3.6, wipe = span(t, 1.1, 1.75);
+        p.eyes = 'closed'; p.blush = Math.max(p.blush, 0.5);
+        if (t < 1.1 || (t > 1.75 && t < 2.75)) {
+          const ph = ((t < 1.1 ? t : t - 1.75) * 2.7) % 1, dip = ph < 0.55 ? Math.sin(Math.PI * ph / 0.55) : 0;
+          p.pawR = 0.6; p.pawRx = -22; p.headTilt = -0.16 - dip * 0.05; p.headY = dip * 4; p.tongue = dip;
+        } else if (t <= 2.75) {
+          const w = Math.sin(Math.PI * wipe), e = smooth(wipe);
+          p.pawR = 0.6 + w * 0.9; p.pawRx = -22 + e * 24 + w * 6; p.headTilt = -0.16 - w * 0.22; p.earTwitchR = w * 1.4; p.earDroop = w * 0.15;
+        } else {
+          const b = Math.sin(Math.PI * span(t, 2.95, 3.45)); p.pawR = 0.6 * (1 - smooth(span(t, 2.75, 2.95))); p.pawRx = -22; p.eyes = 'open'; p.blink = 1 - b; p.headTilt = -0.04;
+        }
+        break;
+      }
       case 'beckon': p.pawR = 0.55 + Math.max(0, Math.sin(T * 7)) * 0.45; p.eyes = 'happy'; p.mouthOpen = 0.35; p.headTilt = 0.08; break;
       case 'yawn': { const k = Math.sin(Math.min(1, cat.actT / cat.actDur) * Math.PI); p.mouth = 'yawn'; p.mouthOpen = k; p.eyes = 'closed'; p.sy += k * 0.05; p.earDroop = k * 0.3; break; }
       case 'eat': p.headY = 16 + Math.sin(T * 13) * 2.5; p.mouthOpen = (Math.sin(T * 15) + 1) * 0.3; p.eyes = Math.sin(T * 2) > 0 ? 'happy' : 'closed'; p.tailPhase = T * 4; break;
@@ -858,7 +946,22 @@
       case 'dizzy': p.eyes = 'dizzy'; p.headTilt = Math.sin(T * 5) * 0.18; p.mouthOpen = 0.3; p.lean = Math.sin(T * 5) * 0.05; break;
       case 'boop': p.eyes = 'surprised'; p.mouthOpen = 0.55; p.earTwitchL = p.earTwitchR = -0.6; p.sy += 0.04; break;
       case 'jump': if (cat.windup) { p.eyes = 'sparkle'; p.earDroop = -0.15; p.lookY = -0.6; p.tailPhase = T * 9; break; } p.pawL = 1; p.pawR = 0.9; p.eyes = 'sparkle'; p.mouthOpen = 0.6; p.sy = 1.08; p.sx = 0.94; break;
-      case 'hop': if (cat.hop && cat.hop.t < 0) { p.eyes = 'sparkle'; p.earDroop = -0.15; p.flip = cat.dir < 0 ? -1 : 1; p.tailPhase = T * 9; break; } p.pawL = 0.55; p.pawR = 0.55; p.eyes = 'sparkle'; p.sy = 1.06; p.sx = 0.95; p.flip = cat.dir < 0 ? -1 : 1; break;
+      case 'hop': {
+        const h = cat.hop; p.flip = cat.dir < 0 ? -1 : 1; p.eyes = 'sparkle'; p.gait = cat.gait || 0; p.gaitMode = 'walk';
+        if (!h) break;
+        if (h.t < 0) {
+          // the gather: eyes on the spot, rear lowering, one hip shift
+          const ga = span(h.t, -0.32, 0); p.earDroop = -0.15; p.lookY = -0.7; p.headTilt = -0.1; p.tailPhase = T * 9;
+          p.pitch = -0.04 * smooth(ga) + Math.sin(Math.PI * ga) * 0.04 * Math.sin(4 * Math.PI * ga); p.pitchAt = 40;
+          break;
+        }
+        // the spring tips the nose up, then the body follows the arc and comes down nose-first
+        const k = Math.min(1, h.t / h.dur);
+        p.gaitMode = 'gallop'; p.gait = 0.55; p.mouthOpen = 0.3;
+        if (k < 0.1) { p.pitch = -0.3 * (k / 0.1); p.pitchAt = -40; } else { p.pitch = -0.3 + 0.55 * (k - 0.1) / 0.9; p.pitchY = -40; }
+        p.tailAmp = 1.4; p.tailPhase = T * 4; p.lookY = 0.2;
+        break;
+      }
       case 'perch': {
         const chatter = cat.perch === 'sill' && birds.some((b) => b.state === 'perch');
         if (chatter) { p.eyes = 'sparkle'; p.mouthOpen = 0.25 + Math.abs(Math.sin(T * 22)) * 0.3; p.tailPhase = T * 9; p.earTwitchL = p.earTwitchR = 0.3; }
@@ -868,9 +971,23 @@
       }
       case 'box': p.loaf = 1; p.lookX = Math.sin(T * 0.9) * 0.9; p.lookY = -0.2; if (Math.sin(T * 0.35) > 0.8) p.eyes = 'sparkle'; break;
       case 'knead': p.pawL = Math.max(0, Math.sin(T * 6)) * 0.3 + 0.08; p.pawR = Math.max(0, -Math.sin(T * 6)) * 0.3 + 0.08; p.eyes = 'happy'; p.blush = 0.9; p.tailPhase = T * 1.2; break;
-      case 'nap': p.loaf = 1; p.eyes = 'closed'; p.tailPhase = T * 0.6; p.tailAmp = 0.4; p.blush = 0.6; p.sy = 1 + Math.sin(T * 1.6) * 0.03; break;
+      case 'nap': p.loaf = 1; p.eyes = 'closed'; p.blush = 0.6; sleepBreath(p); break;
       case 'bat': p.pawR = Math.sin(Math.min(1, cat.actT / 0.35) * Math.PI); p.pawRx = 10; p.eyes = 'sparkle'; p.mouthOpen = 0.4; p.flip = cat.dir < 0 ? -1 : 1; break;
-      case 'stretch': { const k = Math.sin(Math.PI * Math.min(1, cat.actT / cat.actDur)); p.sy *= 1 - k * 0.12; p.sx *= 1 + k * 0.1; p.pawL = p.pawR = 0.3 * k; p.pawLx = p.pawRx = 14 * k; p.eyes = 'closed'; p.mouth = 'yawn'; p.mouthOpen = k * 0.8; p.headY = 8 * k; p.tailPhase = T * 2; break; }
+      case 'stretch': {
+        if (RM) { const k = Math.sin(Math.PI * Math.min(1, cat.actT / cat.actDur)); p.sy *= 1 - k * 0.12; p.sx *= 1 + k * 0.1; p.pawL = p.pawR = 0.3 * k; p.pawLx = p.pawRx = 14 * k; p.eyes = 'closed'; p.mouth = 'yawn'; p.mouthOpen = k * 0.8; p.headY = 8 * k; p.tailPhase = T * 2; break; }
+        // side-on play-bow: reach (slow in), hold with a yawn, rock forward onto the back legs, ear flick, sit.
+        // Beats are in a 4.6 s reference timeline, squeezed to fit however long the stretch was given
+        const t = cat.actT * 4.6 / cat.actDur;
+        const reach = Math.pow(span(t, 0.5, 1.4), 1.6), out = smooth(span(t, 2.5, 3.0)), rock = Math.sin(Math.PI * span(t, 2.6, 3.3)), yawn = Math.sin(Math.PI * span(t, 1.6, 2.5));
+        const bow = reach * (1 - out);
+        p.flip = cat.dir < 0 ? -1 : 1; p.gait = cat.gait || 0; p.gaitMode = 'walk';
+        p.bob = bow * 8; p.headY = bow * 10; p.sy *= 1 - bow * 0.05; p.sx *= 1 + bow * 0.06 + rock * 0.05;
+        p.pitch = 0.2 * bow - 0.1 * rock; p.pitchAt = (40 * bow - 40 * rock) / (bow + rock + 0.001);
+        p.eyes = bow > 0.4 || rock > 0.3 ? 'closed' : 'open'; p.mouth = yawn > 0.05 ? 'yawn' : 'w'; p.mouthOpen = yawn; p.earDroop = yawn * 0.45;
+        p.tailPhase = T * 1.2; p.tailAmp = 0.4 + bow * 0.6; p.lookX = 0.5;
+        const flick = Math.sin(Math.PI * span(t, 3.5, 3.7)); p.earTwitchL = Math.max(p.earTwitchL, flick); p.earTwitchR = Math.min(p.earTwitchR, -flick * 0.6);
+        break;
+      }
       case 'confused': p.headTilt = 0.22 * Math.sin(Math.min(1, cat.actT / 0.3) * Math.PI / 2); p.eyes = 'open'; p.earTwitchL = 0.4; p.mouth = 'flat'; break;
       case 'trick': {
         const k = Math.min(1, cat.actT / cat.actDur), sk = Math.sin(Math.PI * k);
@@ -890,9 +1007,11 @@
       case 'drink': p.headY = 20 + Math.sin(T * 9) * 1.5; p.tongue = (Math.sin(T * 12) + 1) / 2; p.eyes = 'closed'; p.tailPhase = T * 1.2; break;
       case 'scratch': p.pawL = 0.8 + Math.sin(T * 16) * 0.18; p.pawR = 0.8 - Math.sin(T * 16) * 0.18; p.pawLx = -6; p.pawRx = -6; p.flip = -1; p.lean = -0.08; p.eyes = 'happy'; p.mouthOpen = 0.3; break;
       case 'sunbathe': p.loaf = 1; p.eyes = 'closed'; p.blush = 0.85; p.tailAmp = 0.3; p.tailPhase = T * 0.5; p.mouth = 'w'; p.sy = 1 + Math.sin(T * 1.4) * 0.025; break;
-      case 'sleep': p.loaf = 1; p.eyes = 'closed'; p.tailPhase = T * 0.6; p.tailAmp = 0.4; p.blush = 0.5 + cat.petK * 0.5; p.mouth = 'w'; p.sy = 1 + Math.sin(T * 1.6) * 0.03; break;
+      case 'sleep': p.loaf = 1; p.eyes = 'closed'; p.blush = 0.5 + cat.petK * 0.5; p.mouth = 'w'; sleepBreath(p); break;
       default: break;
     }
+    // just landed from a hop: front paws down first, then the rear settles
+    if (cat.landT > 0 && mode === 'room') { p.pitch = (p.pitch || 0) + 0.22 * (cat.landT / 0.3) ** 2; p.pitchAt = 40; p.flip = cat.dir < 0 ? -1 : 1; }
     if (mode === 'play' && cat.act !== 'jump') {
       p.eyes = 'sparkle'; p.tailPhase = T * 6;
       p.pawR = cat.pawSwipe; p.pawRx = 6;
@@ -919,8 +1038,9 @@
     // ease every pose into the next one, so the cat never snaps between positions
     const prev = cat.pose;
     if (prev && dt > 0 && cat.act !== 'trick' && cat.act !== 'trap') {
-      ['headY', 'headTilt', 'lean', 'pawL', 'pawR', 'pawLx', 'pawRx', 'loaf', 'earDroop', 'mouthOpen', 'blush', 'sx', 'sy', 'tongue'].forEach((k) => {
-        if (typeof p[k] === 'number' && typeof prev[k] === 'number') p[k] = U.damp(prev[k], p[k], k === 'pawL' || k === 'pawR' ? 22 : 12, dt);
+      ['headY', 'headTilt', 'lean', 'pawL', 'pawR', 'pawLx', 'pawRx', 'loaf', 'earDroop', 'mouthOpen', 'blush', 'sx', 'sy', 'tongue', 'pitch'].forEach((k) => {
+        // pitch eases fast, so the butt wiggle keeps its snap but never jumps between moves
+        if (typeof p[k] === 'number' && typeof prev[k] === 'number') p[k] = U.damp(prev[k], p[k], k === 'pawL' || k === 'pawR' ? 22 : k === 'pitch' ? 30 : 12, dt);
       });
     }
     // tail sways to the radio; whiskers twitch when your finger comes near
@@ -997,7 +1117,8 @@
     setAct('walk', 12);
   }
   function hopTo(x, y, depth, then) {
-    cat.hop = { x0: cat.x, y0: cat.y, d0: cat.depth, x1: x, y1: y, d1: depth, t: -0.16, dur: 0.62, then };
+    // a 0.32 s gather before the spring: long enough to read as the cat sizing up the jump
+    cat.hop = { x0: cat.x, y0: cat.y, d0: cat.depth, x1: x, y1: y, d1: depth, t: -0.32, dur: 0.62, then };
     cat.dir = Math.sign(x - cat.x) || cat.dir;
     setAct('hop', 99);
   }
@@ -1010,7 +1131,7 @@
     cat.x = U.lerp(h.x0, h.x1, e); cat.depth = U.lerp(h.d0, h.d1, e);
     const peak = Math.min(h.y0, h.y1) - 110 * catScale();
     cat.y = (1 - k) * (1 - k) * h.y0 + 2 * (1 - k) * k * peak + k * k * h.y1;
-    if (k >= 1) { cat.hop = null; cat.squash = 1; setAct('idle', 0.5); h.then && h.then(); }
+    if (k >= 1) { cat.hop = null; cat.squash = 0.6; cat.landT = 0.3; setAct('idle', 0.5); h.then && h.then(); }
   }
   function getDown(instant) {
     cat.inBox = false; cat.goal = null; cat.chase = null;
@@ -2441,11 +2562,14 @@
       }
     } else if (laser.on) {
       laser.on = false;
-      if (cat.chase === 'laser') { cat.chase = null; cat.goal = null; setAct('idle', 0.5); cat.lookTarget = { x: U.rand(-1, 1), y: 0.3 }; cat.lookT = 2; sayText('？', 'Where did it go?', true); }
+      if (cat.chase === 'laser' && cat.act === 'pounce') { cat.chase = null; } // let the pounce land
+      else if (cat.chase === 'laser') { cat.chase = null; cat.goal = null; setAct('idle', 0.5); cat.lookTarget = { x: U.rand(-1, 1), y: 0.3 }; cat.lookT = 2; sayText('？', 'Where did it go?', true); }
     }
   }
-  function pounce() {
-    laser.pounceT = 0.9; cat.jumpV = -460 * catScale(); cat.jumpY = -1; cat.pawSwipe = 1;
+  // landed: the stalked pounce has already done its own leap, the quick one (reduced motion) still hops
+  function pounce(landed) {
+    laser.pounceT = 0.9; cat.pawSwipe = 1;
+    if (!landed) { cat.jumpV = -460 * catScale(); cat.jumpY = -1; }
     A.play('swat'); U.vibrate(10); discover('laser'); P.bump(pers(), 'laser'); noteAdd('laser'); HL.exercise(st.health, 0.6);
     st.needs.fun = U.clamp(st.needs.fun + 1.5, 0, 100); st.needs.energy = U.clamp(st.needs.energy - 0.5, 0, 100);
     S.burst('star', laser.x, laser.y, 5, { p: { color: '#ff8fa0', size: 7 } });
@@ -4210,7 +4334,7 @@
   }
   NB.Game = { toast, hint, get state() { return st; }, ICON, foodIcon };
   A.onSound((n) => { if (['train', 'thunder', 'chime', 'pop', 'bounce', 'thunk', 'coin'].includes(n)) cat[Math.random() < 0.5 ? 'twitchL' : 'twitchR'] = 1; });
-  if (DEV) NB.Game.dbg = { openAdopt, sayText, openBugReport, bugDetails, levelUp, luckyBeckon, spiritLights, groove, favSong, updateMusicFeel, celebrate, onThisDay, keepPhoto, openLetter, sendLetter, star, makeWish, fullMoon, updateMagic, well, startBreathing, askMood, setMood, focusWeek, shareFocusWeek, updateWellbeing, radioSleep, ambMix, cam, catCode, readCode, addFriendCat, vget, photo, startPhoto, setPose, takePhoto, shareCard, shareDiaryPage, personalityInfo, focus, startFocus, stopFocus, updateFocus, reveal, feel, dream, performRitual, traitMoment, cozy, enterCozy, exitCozy, cozyThink, openRadio, pickStation, throwBall, checkBoxShot, boxDims, visitor, spawnVisitor, openVisitor, visitorTreat, checkChapters, todaysPicks, spinCapsule, startArrange, arrange, arrangeDown, arrangeMove, endArrange, train, openTricks, startTrain, trainGesture, readGesture, doTrick, showOff, trickStars, morningCard, dayNo, unlocked, newUnlocks, openHealth, pushWidget, hide, startHide, hideSpots, hideTap, seasonPts, openSeason, buyProduct, grantProduct, laser, tapRadio, startDance, tapPlant, tapPillow, tapLights, openPhoto, flop, trap, zoomies, playerBlink, hitCat, ptr, openDiary, diaryRoll, placeGift, collectGift, presentGift, arrive, greet, waitForMeal, think, cat, ball, birds, bugs, startExplore, startExploreBox, env, modal, closeModal, spawnBird, spawnBug, sillSpot, tokoSpot, hopTo, goTo, getDown, kickBall, setAct, get L() { return L; },
+  if (DEV) NB.Game.dbg = { openAdopt, sayText, openBugReport, bugDetails, levelUp, luckyBeckon, spiritLights, groove, favSong, updateMusicFeel, celebrate, onThisDay, keepPhoto, openLetter, sendLetter, star, makeWish, fullMoon, updateMagic, well, startBreathing, askMood, setMood, focusWeek, shareFocusWeek, updateWellbeing, radioSleep, ambMix, cam, catCode, readCode, addFriendCat, vget, photo, startPhoto, setPose, takePhoto, shareCard, shareDiaryPage, personalityInfo, focus, startFocus, stopFocus, updateFocus, reveal, feel, dream, performRitual, traitMoment, cozy, enterCozy, exitCozy, cozyThink, openRadio, pickStation, throwBall, checkBoxShot, boxDims, visitor, spawnVisitor, openVisitor, visitorTreat, checkChapters, todaysPicks, spinCapsule, startArrange, arrange, arrangeDown, arrangeMove, endArrange, train, openTricks, startTrain, trainGesture, readGesture, doTrick, showOff, trickStars, morningCard, dayNo, unlocked, newUnlocks, openHealth, pushWidget, hide, startHide, hideSpots, hideTap, seasonPts, openSeason, buyProduct, grantProduct, laser, tapRadio, startDance, tapPlant, tapPillow, tapLights, openPhoto, flop, trap, zoomies, playerBlink, hitCat, ptr, openDiary, diaryRoll, placeGift, collectGift, presentGift, arrive, greet, waitForMeal, think, cat, ball, birds, bugs, startExplore, startExploreBox, env, modal, closeModal, spawnBird, spawnBug, sillSpot, tokoSpot, hopTo, goTo, getDown, startPounce, kickBall, setAct, get L() { return L; },
     step(sec) { const dt = 1 / 60; for (let i = 0; i < sec * 60; i++) { T += dt; env.windT += dt; if (st) tickNeeds(dt); updateCat(dt); if (st) updateWorld(dt); S.update(dt); } frame(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

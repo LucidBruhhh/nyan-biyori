@@ -54,7 +54,7 @@ NB.Cat = (() => {
       mouth: 'w', mouthOpen: 0, tongue: 0,
       earDroop: 0, earTwitchL: 0, earTwitchR: 0, earLag: 0, earSwing: 0, cheek: 0,
       pawL: 0, pawR: 0, pawLx: 0, pawRx: 0, beckon: 0,
-      tailPhase: 0, tailAmp: 1, blush: 0.35,
+      tailPhase: 0, tailAmp: 1, blush: 0.35, pitch: 0, pitchAt: 0, pitchY: 0,
       loaf: 0, wet: 0, dirt: 0, sparkle: 0, flip: 1,
       twin: false, glow: 0,
     };
@@ -783,6 +783,9 @@ NB.Cat = (() => {
     ctx.translate(0, p.bob * s);
     ctx.scale(s * p.sx * p.flip, s * p.sy);
     ctx.rotate(p.lean);
+    // body pitch: the whole cat tips about a point on its own axis. Positive is nose-down whichever way it faces.
+    // pitchAt picks the pivot along the body (+40 front paws, −40 back paws), pitchY lifts it (−40 for mid-body in the air)
+    if (p.pitch) { const px = p.pitchAt || 0, py = p.pitchY || 0; ctx.translate(px, py); ctx.rotate(p.pitch); ctx.translate(-px, -py); }
     if (p.glow > 0) drawHitodama(ctx, t);
 
     // growing up: a kitten is mostly head on a small body; a grown cat has its full shape
