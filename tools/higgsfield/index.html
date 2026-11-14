@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Higgsfield Exploration</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Yusei+Magic&display=swap">
+<link rel="stylesheet" href="hf.css">
+<style>
+.sheet { width: 100%; display: block; border-radius: 14px; border: 1px solid var(--line); background: #fbeef0; }
+.shot { width: 100%; display: block; border-radius: 14px; border: 1px solid var(--line); }
+.audit { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }
+.audit ol { margin: 0; padding-left: 20px; } .audit li { margin: 6px 0; }
+.score { font-family: ui-monospace, Consolas, monospace; font-weight: 700; text-align: center; white-space: nowrap; }
+.total { font-weight: 900; color: var(--pink); }
+.rank { font-family: var(--f-disp); font-size: 20px; color: var(--pink); }
+tr.top td { background: color-mix(in srgb, var(--mint-bg) 45%, transparent); }
+tr.no td { opacity: .72; }
+.concepts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.concepts a.card { text-decoration: none; color: var(--ink); display: block; }
+.concepts a.card:hover { border-color: var(--pink); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.facts .card { padding: 14px; font-size: 14px; }
+.src { font-size: 12px; }
+sup a { text-decoration: none; font-weight: 800; }
+ol.sources { font-size: 13px; padding-left: 22px; } ol.sources li { margin: 3px 0; word-break: break-word; }
+@media (max-width: 760px) { .audit { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><h1>Higgsfield × Kotatsu Cat</h1><span class="muted small">Exploration · 14 Nov 2026 · not published</span></header>
+  <nav class="tabs"><a href="index.html" aria-current="page">Audit &amp; ranking</a><a href="motion-lab.html">A · Motion Lab</a><a href="reels.html">B · Reels</a><a href="store-kit.html">C · Store kit</a></nav>
+  <p class="lede">What Higgsfield can and can't do for the game, starting with the cat's animation. The short version: Higgsfield should <b>never ship inside the app</b>. Its best in-game use is as a <b>motion-reference machine</b> for the procedural cat. Its best marketing uses are the <b>world around the cat</b> in reels and the <b>promotional art</b> on the store page. The cat on screen always stays the real procedural one.</p>
+
+  <h2>1 · Audit of the cat's animation today</h2>
+  <div class="audit">
+    <div>
+      <img class="shot" src="shots/room-now.jpg" alt="The painted apartment in the running game, with the white cat sitting in its box on the rug">
+      <p class="small muted">In the running game (dev build), the cat fills about a sixth of the screen height. At that size the <i>silhouette and timing</i> of a move matter far more than fine detail. That is why the Motion Lab focuses on poses and beats.</p>
+      <canvas class="sheet" id="sheet" width="1440" height="760"></canvas>
+      <p class="small muted">Today's poses, rendered by <code>js/cat.js</code> with the values <code>computePose()</code> in <code>js/game.js</code> sets.</p>
+    </div>
+    <div class="card">
+      <h3>What looks stiff, missing or off-model</h3>
+      <ol>
+        <li><b>Planned jumps and hops</b> wind up for only 0.14–0.16 s, a uniform squash (<code>leap()</code>, <code>hopTo()</code>). In the air the cat turns <i>front-on with both paws raised</i>, whatever its direction. The x position is eased, so it floats rather than arcs, and it lands on all four paws at once.</li>
+        <li><b>The laser pounce</b> is a gallop plus a straight-up hop (<code>pounce()</code>: <code>jumpV −460</code>). It has no stalk crouch, no butt wiggle and no forward arc, so the most "cat" moment has no build-up.</li>
+        <li><b>The stretch</b> is a front-view squash on one sine. It has no play-bow shape (front down, rear up) and no hold at the peak.</li>
+        <li><b>Grooming</b> runs the paw (7 rad/s) and tongue (10 rad/s) on separate sines, so licks don't land. The paw never wipes over the ear.</li>
+        <li><b>Sleep breathing</b> is a symmetric sine scaling the <i>whole</i> cat, head included, at about 15 breaths a minute, with no rest between breaths and no small life signs.</li>
+        <li><b>Walking</b>: the head rides the full body bob, though real cats hold the head level. The tail sways in lockstep with the stride (<code>tailPhase = k × 0.5</code>), so there is no follow-through.</li>
+        <li><b>The turn to walk</b> squashes the front view to 75% width, which reads as a card flipping rather than a body turning.</li>
+        <li><b>Easing</b>: almost every pose value is damped at the same rate (12) in <code>computePose()</code>. The ear lag, ear swing and cheek springs are the only overlapping action, and they read well.</li>
+      </ol>
+      <p class="small muted" style="margin-top:10px">What already works: the walk legs (planted paws driven by distance, with IK knees and hocks), the gait switch from walk to trot to gallop, the ear and cheek follow-through springs, the face expressions and the painted rim light. None of this needs replacing. It needs <i>timing</i>.</p>
+    </div>
+  </div>
+
+  <h2>2 · What Higgsfield is now</h2>
+  <div class="facts">
+    <div class="card"><b>A hub of many models.</b> Its own models (Soul for stills, DOP for video) plus third-party ones: Kling 3.0, Seedance 2.0, Veo 3.1, Sora 2, Flux and others, all on one credit balance.<sup><a href="#s1">1</a>,<a href="#s2">2</a></sup></div>
+    <div class="card"><b>Kling 3.0 Motion Control.</b> Upload a reference video plus one character image, and the character performs the video's motion. Output is 1080p, 3–30 s. Orientation can follow the video or the image.<sup><a href="#s3">3</a>,<a href="#s4">4</a>,<a href="#s5">5</a></sup> <i>This is the key feature for us.</i></div>
+    <div class="card"><b>Image-to-video and camera presets.</b> You can start from a still and add a motion prompt, with camera moves (push, orbit and others) set in Cinema Studio.<sup><a href="#s2">2</a>,<a href="#s6">6</a></sup></div>
+    <div class="card"><b>Character consistency (Soul ID)</b> trains on a set of reference photos and is built around real people. It's unproven for a flat cartoon cat. For our cat, the better choice is to pass the same exported still every time.<sup><a href="#s7">7</a></sup></div>
+    <div class="card"><b>API.</b> It runs through cloud.higgsfield.ai on a separate dollar balance (not plan credits), with server-side keys only and a Python SDK. That's fine for batch tooling and wrong for anything inside the app.<sup><a href="#s8">8</a>,<a href="#s9">9</a></sup></div>
+    <div class="card"><b>Pricing</b> (official help article, varies by region): Starter about $15/month for 200 credits, Plus $49 for 1,000, Ultra $129 for 3,000. Credits reset monthly. One month of Starter covers a reference-clip session.<sup><a href="#s10">10</a>,<a href="#s11">11</a></sup></div>
+    <div class="card"><b>Licence.</b> Higgsfield says it doesn't own your outputs (Terms §4.4), and paid plans may be used commercially. The free plan excludes commercial use. Critics note that Higgsfield still takes a broad licence to what you upload, and it doesn't guarantee outputs are non-infringing. So upload only footage you own.<sup><a href="#s12">12</a>,<a href="#s13">13</a>,<a href="#s14">14</a></sup></div>
+    <div class="card"><b>Store rules limit it.</b> Apple app previews may only use screen captures of the app.<sup><a href="#s15">15</a></sup> Google Play bans misleading screenshots and listings.<sup><a href="#s16">16</a></sup> Generated footage stays out of store previews, and generated art can only frame real screenshots.</div>
+  </div>
+  <p class="small muted">Many Higgsfield facts come from its own blog and help pages or from third-party reviews, and prices and model lists change monthly. Check them on the pricing page before you subscribe.</p>
+
+  <h2>3 · Every idea, ranked</h2>
+  <p class="small muted">Scores run 1–5, and higher is better on every column: Effort 5 means little work, Cost 5 means cheap, and Fit 5 means it suits a procedural, offline, light PWA.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>#</th><th>Idea</th><th>Touches</th><th>Impact</th><th>Effort</th><th>Cost</th><th>Fit</th><th>Total</th><th>Why</th></tr></thead>
+    <tbody id="rank"></tbody>
+  </table></div>
+
+  <h2>4 · Concepts to compare</h2>
+  <div class="concepts">
+    <a class="card" href="motion-lab.html"><span class="pill game">In-game cat</span><h3 style="margin-top:8px">A · Motion Lab</h3><p class="small">Six behaviours side by side, now and proposed: walk, pounce with a butt wiggle, jump to a perch, play-bow stretch, lick-and-wipe grooming, and breathing sleep. Higgsfield makes reference clips of <i>our</i> cat. The game keeps zero extra bytes.</p></a>
+    <a class="card" href="reels.html"><span class="pill mkt">Marketing</span><h3 style="margin-top:8px">B · Reels</h3><p class="small">Two live storyboards for the studio. B1, "AI world, real cat" (recommended): Higgsfield makes rain, skyline and steam shots, and the cat is real gameplay. B2, "Motion Control cat": higher reach, with off-model risk.</p></a>
+    <a class="card" href="store-kit.html"><span class="pill mkt">Marketing</span><h3 style="margin-top:8px">C · Store kit</h3><p class="small">A Play feature graphic in three looks, four App Store screenshot frames, and a capture-only preview-video storyboard. Higgsfield paints the backdrops. The screens stay real.</p></a>
+  </div>
+
+  <h2>What I need from you</h2>
+  <div class="card">
+    <p style="margin-top:0">I haven't signed up for Higgsfield and haven't generated anything. To move past the stand-ins:</p>
+    <ol>
+      <li>Pick a concept (or a mix, for example A plus B1).</li>
+      <li>For A: film 5–8 s phone clips of a real cat walking, pouncing, jumping onto something, stretching and grooming. Side-on, camera locked, cat height. Use your own footage or CC0, so you hold the rights.</li>
+      <li>Run each clip through <b>Kling 3.0 Motion Control</b> with the matching still from the Motion Lab's "Export character still" button. The exact settings and prompts are in each card. One Starter month is enough.</li>
+      <li>Drop the MP4s into <code>tools/higgsfield/refs/</code>. I'll count frames and turn the timings into pose curves in <code>js/game.js</code>, plus a body-pitch input in <code>js/cat.js</code>.</li>
+    </ol>
+  </div>
+
+  <h2>Sources</h2>
+  <ol class="sources">
+    <li id="s1"><a href="https://higgsfield.ai/blog/Best-Image-to-Video-AI-Tools-on-Higgsfield">Higgsfield Creator Hub: image-to-video tools on Higgsfield</a></li>
+    <li id="s2"><a href="https://jc-aiwiki.pages.dev/ai-video-content/higgsfield-image-to-video">Summary of the Higgsfield docs video guide (docs.higgsfield.ai/guides/video)</a></li>
+    <li id="s3"><a href="https://higgsfield.ai/blog/kling-motion-control-3">Higgsfield blog: Kling Motion Control 3.0</a></li>
+    <li id="s4"><a href="https://higgsfield.ai/creator-hub/help-center/ai-models/how-do-i-use-kling">Higgsfield help: how do I use Kling (Motion Control 1080p, 3–30 s)</a></li>
+    <li id="s5"><a href="https://docs.comfy.org/tutorials/partner-nodes/kling/kling-motion-control">Comfy docs: Kling Motion Control orientation modes</a></li>
+    <li id="s6"><a href="https://geo.higgsfield.ai/task/blog/what-is-higgsfield-ai-complete-guide-cinematic-creative-studio">Higgsfield: Cinema Studio guide (camera controls)</a></li>
+    <li id="s7"><a href="https://higgsfield.ai/blog/keep-ai-character-consistent">Higgsfield blog: keeping AI characters consistent (Soul ID)</a></li>
+    <li id="s8"><a href="https://docs.higgsfield.ai/quickstart">Higgsfield API quickstart</a> · <a href="https://docs.higgsfield.ai/help/faq">API FAQ (server-side keys)</a></li>
+    <li id="s9"><a href="https://higgsfield.ai/creator-hub/help-center/integrations/what-is-the-higgsfield-api">Higgsfield help: what is the Higgsfield API (separate dollar balance)</a></li>
+    <li id="s10"><a href="https://higgsfield.ai/blog/higgsfield-pricing-explained">Higgsfield: pricing explained</a></li>
+    <li id="s11"><a href="https://creatify.ai/blog/higgsfield-pricing-(2026)-plans-and-what-you-ll-actually-pay">Creatify: Higgsfield pricing 2026 (third-party)</a></li>
+    <li id="s12"><a href="https://higgsfield.ai/creator-hub/help-center/account/who-owns-my-generations-and-can-i-use-them-commercially">Higgsfield help: who owns my generations</a></li>
+    <li id="s13"><a href="https://startupfortune.com/?p=16602">StartupFortune on Higgsfield's licence terms (critical)</a></li>
+    <li id="s14"><a href="https://mindstudio.ai/blog/higgsfield-terms-of-service-backlash">MindStudio: Higgsfield terms-of-service backlash</a></li>
+    <li id="s15"><a href="https://developer.apple.com/app-store/app-previews/">Apple: App previews</a> · <a href="https://www.flowjam.com/blog/app-store-preview-video">Flowjam: the screen-capture-only rule</a></li>
+    <li id="s16"><a href="https://androidcentral.com/google-clamping-down-misleading-play-store-app-listings">Android Central: Google clamps down on misleading listings</a> · <a href="https://support.google.com/googleplay/android-developer/answer/14094294">Google Play: AI-generated content policy</a></li>
+  </ol>
+  <footer>Local preview only (tools/ is not copied into the app build). Nothing has been published, pushed or deployed.</footer>
+</div>
+<script src="../../js/util.js"></script>
+<script src="../../js/cat.js"></script>
+<script>
+'use strict';
+const R = [
+  // [idea, touches, impact, effort, cost, fit, why, concept]
+  ['Reference motion → procedural pose curves (walk, pounce, jump, stretch, groom, sleep)', 'game', 5, 4, 5, 5, 'This fixes every audit item. Kling Motion Control shows how a real cat\'s move reads on our chibi proportions. Only numbers ship. The one renderer change is a body-pitch input.', 'A'],
+  ['Reels: "AI world, real cat" (Higgsfield environment shots plus real gameplay)', 'mkt', 4, 4, 4, 5, 'Fits the studio\'s kinetic-text format. The cat can\'t drift off-model, and disclosure stays simple.', 'B1'],
+  ['Store promo art: Play feature graphic, screenshot backdrops, key art', 'mkt', 4, 4, 5, 4, 'Allowed as promotional art around real screenshots. Needs a style match with the painted room.', 'C'],
+  ['Seasonal event key art and banners (with the seasonal-events work)', 'mkt', 3, 4, 4, 4, 'Cheap stills per event. Pairs with free-events-first. Composite the real cat on top.', 'C'],
+  ['New painted home backdrops (still WebP, like apartment-night.webp)', 'game', 3, 3, 4, 3, 'A still image about 185 KB fits offline. It would need paint-over to match, plus walk masks, and AI art inside the game invites backlash from cosy-game players.', ''],
+  ['Trailer for YouTube and press (not the store preview)', 'mkt', 3, 2, 3, 4, 'Uses B1 shots plus capture. More editing work, and it is only worth making near launch.', 'B1'],
+  ['Reels: Motion Control cat doing real-cat moves', 'mkt', 4, 3, 3, 2, 'Big reach potential, but head shape and legs drift, every clip needs checking, and it needs an AI label.', 'B2'],
+  ['Diary and dream illustrations (stills)', 'game', 2, 3, 4, 2, 'They can\'t match the player\'s chosen fur, eyes and accessories, so they would be off-model for most players.', ''],
+  ['Title-screen ambient video loop', 'game', 2, 3, 4, 1, 'Megabytes of video in the offline cache and battery drain. The painted title already animates procedurally.', ''],
+  ['Pre-rendered sprite or video clips for special moments', 'game', 3, 2, 3, 1, '6 furs × 5 eyes × accessories × age would need hundreds of clips. Clips would clash with the vector cat and add size.', ''],
+  ['App Store or Play preview video made with Higgsfield', 'mkt', 0, 0, 0, 0, 'Not allowed: Apple previews must be screen captures of the app. Use capture-only (storyboard in C).', 'C'],
+  ['Live in-app generation through the Higgsfield API', 'game', 0, 0, 0, 0, 'Rejected: it needs a server holding the key, a network connection and per-player cost. That breaks offline play and the no-ads promise.', ''],
+];
+const tb = document.getElementById('rank');
+R.forEach((r, i) => {
+  const tot = r[2] + r[3] + r[4] + r[5], no = tot === 0;
+  const tr = document.createElement('tr'); if (i < 3) tr.className = 'top'; if (no) tr.className = 'no';
+  const pill = r[1] === 'game' ? '<span class="pill game">In-game cat</span>' : '<span class="pill mkt">Marketing only</span>';
+  tr.innerHTML = `<td class="rank">${no ? '✕' : i + 1}</td><td><b>${r[0]}</b>${r[7] ? ` <span class="small muted">→ concept ${r[7]}</span>` : ''}</td><td>${pill}</td>` +
+    (no ? '<td colspan="5" class="score muted">ruled out</td>' : [r[2], r[3], r[4], r[5]].map((v) => `<td class="score">${v}</td>`).join('') + `<td class="score total">${tot}</td>`) + `<td class="small">${r[6]}</td>`;
+  tb.appendChild(tr);
+});
+
+// today's poses, exactly as computePose() sets them
+const C = NB.Cat, cv = document.getElementById('sheet'), x = cv.getContext('2d');
+const P = (o) => Object.assign(C.defaultPose(), o), look = { fur: 'shiro', eye: 'amber', age: 1, acc: {} };
+const cells = [
+  ['walk', P({ side: 1, gait: 0.3, gaitMode: 'walk', bob: C.gaitBody('walk', 0.3).bob, lookX: 0.8 })],
+  ['jump: wind-up', P({ sy: 0.898, sx: 1.085, eyes: 'sparkle', earDroop: -0.15, lookY: -0.6 })],
+  ['jump: in the air', P({ pawL: 1, pawR: 0.9, eyes: 'sparkle', mouthOpen: 0.6, sy: 1.08, sx: 0.94 })],
+  ['jump: landing', P({ sy: 0.88, sx: 1.1 })],
+  ['stretch (peak)', P({ sy: 0.88, sx: 1.1, pawL: 0.3, pawR: 0.3, pawLx: 14, pawRx: 14, eyes: 'closed', mouth: 'yawn', mouthOpen: 0.8, headY: 8 })],
+  ['groom', P({ pawR: 0.62, pawRx: -24, headTilt: -0.14, tongue: 1, eyes: 'closed' })],
+  ['sleep', P({ loaf: 1, eyes: 'closed', tailAmp: 0.4, blush: 0.5, mouth: 'w' })],
+  ['laser pounce', P({ side: 1, gait: 0.4, gaitMode: 'gallop', eyes: 'sparkle', sy: 0.96 })],
+];
+function sheet() {
+  x.clearRect(0, 0, 1440, 760); const cw = 360, ch = 380;
+  cells.forEach(([n, p], i) => { const cx = (i % 4) * cw + cw / 2, cy = Math.floor(i / 4) * ch; C.draw(x, look, p, 1, cx, cy + ch - 46, 1.45); x.fillStyle = '#7a4a5a'; x.font = '800 24px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.fillText(n, cx, cy + ch - 12); });
+}
+sheet(); document.fonts && document.fonts.ready.then(sheet);
+</script>
+</body>
+</html>

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Lab</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Yusei+Magic&display=swap">
+<link rel="stylesheet" href="hf.css">
+<style>
+.beh { margin-top: 18px; }
+.beh-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; justify-content: space-between; }
+.stage { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.stage figure { margin: 0; }
+.stage figcaption { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 4px 2px; display: flex; justify-content: space-between; }
+.stage figcaption .t { font-family: ui-monospace, Consolas, monospace; text-transform: none; letter-spacing: 0; font-weight: 600; }
+canvas.cv { width: 100%; aspect-ratio: 4 / 3; display: block; border-radius: 14px; background: #fbeef0; border: 1px solid var(--line); }
+.beats { position: relative; height: 26px; margin-top: 6px; border-radius: 8px; overflow: hidden; display: flex; font-size: 11px; font-weight: 800; }
+.beats span { display: flex; align-items: center; justify-content: center; color: #6b4558; border-right: 1px solid rgba(255,255,255,.7); white-space: nowrap; overflow: hidden; padding: 0 3px; }
+.beats .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #c2185b; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.cols h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cols ul { margin: 0; padding-left: 18px; }
+.cols li { margin: 2px 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; }
+@media (max-width: 720px) { .stage, .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><h1>Concept A · Motion Lab</h1><span class="pill game">Changes the in-game cat</span></header>
+  <nav class="tabs"><a href="index.html">Audit &amp; ranking</a><a href="motion-lab.html" aria-current="page">A · Motion Lab</a><a href="reels.html">B · Reels</a><a href="store-kit.html">C · Store kit</a></nav>
+  <p class="lede">Each behaviour runs twice through the game's own renderer (<code>js/cat.js</code>, unchanged). The left canvas copies the pose code in <code>js/game.js</code> as it is today. The right canvas is the proposal, timed from real cat motion. Higgsfield's job is to make reference clips <i>of this cat</i> (Kling Motion Control: real cat video in, our cat out). We count frames in those clips and write the timings into pose curves. Nothing generated ships in the app. The PWA keeps the same size and still works offline.</p>
+  <div class="controls">
+    <label class="small">Fur <select id="fur"></select></label>
+    <button id="speed" data-s="1">Speed 1×</button>
+    <button id="pause">Pause</button>
+    <span class="small muted">The beat strip under each proposal shows the reference phases. The red line is the playhead.</span>
+  </div>
+  <div id="list"></div>
+  <footer>The timings are first-pass values from typical domestic-cat behaviour, so they are a starting point. The Higgsfield reference clips would replace them with counted frames. Prototype only: nothing here is wired into the game yet.</footer>
+</div>
+<script src="../../js/util.js"></script>
+<script src="../../js/cat.js"></script>
+<script>
+'use strict';
+const C = NB.Cat, U = NB.U, TAU = Math.PI * 2;
+const look = { fur: 'shiro', eye: 'amber', age: 1, acc: {} };
+const seg = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1);
+const sm = (k) => k * k * (3 - 2 * k);
+const back = (k) => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+const P = (o) => Object.assign(C.defaultPose(), o);
+const idleBreath = (p, t) => { p.sy = 1 + Math.sin(t * 2.4) * 0.014; p.sx = 1 - Math.sin(t * 2.4) * 0.007; return p; };
+
+// the game's follow-through spring (game.js computePose), so ears and cheeks behave as they do in the app
+function follower() {
+  const fo = { y: null, x: 0, vy: 0, vx: 0, e: 0, ev: 0, w: 0, wv: 0, c: 0, cv: 0 };
+  return (p, x, dt) => {
+    const y = (p.bob || 0) + (p.headY || 0);
+    if (fo.y != null && dt > 0 && dt < 0.1) {
+      const vy = (y - fo.y) / dt, vx = (x - fo.x) / dt, dvy = vy - fo.vy, dvx = vx - fo.vx; fo.vy = vy; fo.vx = vx;
+      if (Math.abs(dvy) < 2500 && Math.abs(dvx) < 2500) { fo.ev -= dvy * 0.011; fo.wv -= dvx * 0.006; fo.cv -= dvy * 0.004; }
+      fo.ev += (-324 * fo.e - 10.8 * fo.ev) * dt; fo.e += fo.ev * dt;
+      fo.wv += (-256 * fo.w - 9.6 * fo.wv) * dt; fo.w += fo.wv * dt;
+      fo.cv += (-576 * fo.c - 12 * fo.cv) * dt; fo.c += fo.cv * dt;
+    }
+    fo.y = y; fo.x = x;
+    p.earLag = (p.earLag || 0) + U.clamp(fo.e, -0.3, 0.45); p.earSwing = U.clamp(fo.w, -0.2, 0.2); p.cheek = U.clamp(fo.c, -0.06, 0.09);
+  };
+}
+const walkG = (mode) => 1 / C.strideLen(mode, 1); // strides per unit travelled
+
+/* Each behaviour: dur (loop seconds), now(t) and next(t) return { p, x, rot, pivot, dot }.
+   x is in cat units from the stage centre; rot turns the drawing about a floor pivot (cat units, +x = nose side). */
+const B = [
+  {
+    id: 'walk', name: 'Walk', jp: 'あるく', dur: 2.4,
+    beats: [[0, 0.5, 'contact'], [0.5, 1, 'pass'], [1, 1.5, 'contact'], [1.5, 2.4, 'pass · glance']],
+    stiff: ['Head rides the full body bob, so the face bounces on every step.', 'Tail swing is locked to the stride (gait × 0.5), so it swings like a metronome with no lag.', 'Turning to walk squashes the front view to 75% width, which looks like a playing card flipping.', 'Gaze is fixed ahead (lookX 0.8) for the whole walk.'],
+    change: ['Head stabilised: headY cancels about 75% of the bob, the way cats hold their head level.', 'Tail carried higher and calmer (amp 0.55), trailing the stride by about a third of a cycle.', 'A glance and an ear flick now and then, so the walk carries some thought.', 'Legs, stride length and the planted-paw maths are unchanged.'],
+    prompt: '<b>Kling 3.0 Motion Control</b> (Video → Motion Control)\nReference video: your own phone clip of a cat walking side-on across a floor, camera locked at cat height, 6–8 s.\nCharacter image: the side-view still exported below.\nOrientation: video.\nPrompt: "white cartoon cat with a round mochi head, pastel kawaii, soft hand-painted anime style, walking calmly left to right on a wooden floor, plain cream background, locked camera"',
+    now(t) { const g = t * 70 * walkG('walk'), gb = C.gaitBody('walk', g); return { p: idleBreath(P({ side: 1, gait: g, gaitMode: 'walk', bob: gb.bob, lookX: 0.8, tailPhase: TAU * g * 0.5 }), t) }; },
+    next(t) {
+      const g = t * 70 * walkG('walk'), gb = C.gaitBody('walk', g), k = TAU * g;
+      const glance = sm(seg(t, 1.55, 1.75)) * (1 - sm(seg(t, 2.1, 2.35)));
+      const p = idleBreath(P({ side: 1, gait: g, gaitMode: 'walk', bob: gb.bob, headY: -gb.bob * 0.75 + Math.sin(k * 2 + 1.2) * 0.4, lookX: 0.8 - glance * 1.4, lookY: glance * 0.2, tailPhase: k * 0.5 - 2.1, tailAmp: 0.55, headTilt: glance * 0.05 }), t);
+      p.earTwitchR = Math.max(0, Math.sin(Math.PI * seg(t, 1.6, 1.8))) * 0.9;
+      return { p };
+    },
+  },
+  {
+    id: 'pounce', name: 'Pounce', jp: 'とびかかる', dur: 3.4,
+    beats: [[0, 0.55, 'lock on'], [0.55, 1.35, 'butt wiggle'], [1.35, 1.45, 'push'], [1.45, 1.85, 'flight'], [1.85, 2.05, 'land'], [2.05, 3.4, 'got it?']],
+    stiff: ['The laser pounce is the walk gallop plus a straight-up hop (jumpV −460). There is no crouch and no forward arc.', 'There is no anticipation, so the pounce lands with no build-up.', 'The cat lands flat, with every paw at once.'],
+    change: ['Lock on: the body drops about 12%, the ears come forward and the tail tip flicks.', 'Butt wiggle: the rear rocks at about 5 Hz and speeds up for about 0.8 s. This is the beat players will love.', 'A 0.1 s push stretches the body, then an arc forward. The body tilts nose-up, then nose-down along the arc.', 'The front paws land first, the rear follows, and the cat looks down at its paws ("…wait").'],
+    prompt: '<b>Kling 3.0 Motion Control</b>\nReference video: a cat stalking and pouncing on a toy or laser dot, filmed side-on, 5–8 s (your own footage or a CC0 clip).\nCharacter image: the side-view still exported below.\nPrompt: "white cartoon cat, pastel kawaii anime style, crouches, wiggles its hips, and pounces forward onto a small pink light dot, plain cream background, locked camera"',
+    now(t) {
+      const run = seg(t, 0, 1.2), x = -110 + 110 * run, g = t * 240 * walkG('gallop'), gb = C.gaitBody('gallop', g);
+      let bob = gb.bob, side = 1, pawR = 0;
+      if (t >= 1.2 && t < 1.6) { const h = (t - 1.2); const v0 = 460, gr = 2400; bob = Math.min(0, -(v0 * h - 0.5 * gr * h * h)) * 0.5; }
+      if (t >= 1.2) side = U.clamp(1 - (t - 1.2) * 12, 0, 1), pawR = t < 1.6 ? 1 - (t - 1.2) * 2.5 : 0;
+      const p = idleBreath(P({ side, gait: t < 1.2 ? g : 0, gaitMode: 'gallop', bob, eyes: 'sparkle', tailPhase: t * 10, pawR, pawRx: 6, lookX: t < 1.2 ? 0.8 : 0.3, lookY: 0.4 }), t);
+      if (t < 1.2) p.sy -= 0.04;
+      return { p, x, dot: [72, 0] };
+    },
+    next(t) {
+      const lock = sm(seg(t, 0, 0.35)), wig = seg(t, 0.55, 1.35), push = seg(t, 1.35, 1.45), fl = seg(t, 1.45, 1.85), land = seg(t, 1.85, 2.05), rec = seg(t, 2.05, 2.6);
+      const crouch = lock * (1 - push);
+      const wf = 4 + 3 * wig, wobble = t > 0.55 && t < 1.35 ? Math.sin(TAU * (t - 0.55) * wf) * (0.03 + 0.03 * wig) : 0;
+      const x = -70 + 82 * sm(fl) + (t >= 1.85 ? 12 : 0) * 0;
+      let bob = 0, rot = 0, pivot = 40, g = 0.05, mode = 'walk';
+      if (t >= 1.35 && t < 1.85) { mode = 'gallop'; g = 0.55; }
+      if (fl > 0 && fl < 1) { bob = -Math.sin(Math.PI * fl) * 46; rot = -0.22 * Math.cos(Math.PI * fl); pivot = 0; }
+      if (t >= 1.85 && t < 2.05) { rot = 0.12 * (1 - land); pivot = 40; }
+      if (t < 1.35) { rot = crouch * 0.05 + wobble; pivot = 40; }
+      const sq = push > 0 && push < 1 ? -0.5 : land > 0 && land < 1 ? 0.9 * (1 - land) : 0;
+      const p = P({ side: 1, gait: g, gaitMode: mode, bob: bob + crouch * 10 - sq * 4, sy: 1 - crouch * 0.1 - sq * 0.12, sx: 1 + crouch * 0.06 + sq * 0.1,
+        eyes: t > 2.3 && t < 3.0 ? 'open' : 'sparkle', earDroop: -0.2 * lock * (1 - rec), lookX: t < 1.85 ? 0.9 : 0.4, lookY: t < 1.85 ? 0.35 : 0.9 * rec,
+        tailPhase: t < 1.35 ? t * (6 + 10 * wig) : t * 3, tailAmp: t < 1.35 ? 0.35 + 0.4 * wig : 0.8, mouthOpen: fl > 0 && fl < 1 ? 0.5 : 0, headTilt: rec * 0.12 * (t > 2.3 ? 1 : 0) });
+      return { p, x, rot, pivot, dot: [60, 0] };
+    },
+  },
+  {
+    id: 'jump', name: 'Jump up to a perch', jp: 'ジャンプ', dur: 2.6,
+    beats: [[0, 0.3, 'eye the spot'], [0.3, 0.62, 'gather'], [0.62, 0.7, 'spring'], [0.7, 1.15, 'arc'], [1.15, 1.35, 'front paws'], [1.35, 2.6, 'settle']],
+    stiff: ['The wind-up is a 0.14–0.16 s uniform squash, which is too short to read as gathering.', 'In the air the cat turns to face the camera with both paws up ("hands up"), whatever direction it is heading.', 'The arc is a parabola eased on x with no body rotation, so the cat floats up like a balloon.', 'All four paws land together, then a full squash.'],
+    change: ['A look-up first: eyes and head target the perch for 0.3 s.', 'The gather is twice as long, with the rear lowering and a single hip shift.', 'The spring tilts the body nose-up. In the air the body rotates along the arc and stays side-on.', 'The front paws touch down first, then the rear lands, with a small overshoot settle.'],
+    prompt: '<b>Kling 3.0 Motion Control</b>\nReference video: a cat jumping from the floor onto a chair, sofa or windowsill, side-on, 4–6 s.\nCharacter image: the side-view still.\nPrompt: "white cartoon cat, pastel kawaii anime style, looks up, gathers itself and jumps up onto a low wooden shelf, plain cream background, locked camera"',
+    perch: true, zoom: 0.68,
+    now(t) {
+      const wu = t < 0.16, k = U.clamp((t - 0.16) / 0.62, 0, 1), e = U.easeInOut(k);
+      let x = -60 + 120 * e, y = 0, sq = 0;
+      if (wu) sq = 0.85; else if (k < 1) { const peak = -60 - 110 * 0.6; y = (1 - k) * (1 - k) * 0 + 2 * (1 - k) * k * peak + k * k * -60; sq = k < 0.08 ? -0.6 * (1 - k / 0.08) : 0; }
+      else { x = 60; y = -60; sq = Math.max(0, 1 - (t - 0.78) * 4); }
+      const p = idleBreath(P({ eyes: 'sparkle', flip: 1 }), t);
+      if (!wu && k < 1) { p.pawL = 0.55; p.pawR = 0.55; p.sy = 1.06; p.sx = 0.95; } else if (wu) p.earDroop = -0.15;
+      p.sy -= sq * 0.12; p.sx += sq * 0.1;
+      return { p, x, y };
+    },
+    next(t) {
+      const look = sm(seg(t, 0, 0.3)), ga = seg(t, 0.3, 0.62), sp = seg(t, 0.62, 0.7), fl = seg(t, 0.7, 1.15), ld = seg(t, 1.15, 1.35), st = seg(t, 1.35, 1.75);
+      let x = -60, y = 0, rot = 0, pivot = 0, mode = 'walk', g = 0.05, sq = 0;
+      if (t < 0.62) { sq = 0.9 * sm(ga); rot = -0.04 * sm(ga) + Math.sin(Math.PI * ga) * 0.04 * Math.sin(TAU * ga * 2); pivot = 40; }
+      else if (t < 0.7) { sq = -0.6; rot = -0.3 * sp; pivot = -40; }
+      else if (t < 1.15) { const e = sm(fl); x = -60 + 120 * e; y = -60 * e - Math.sin(Math.PI * fl) * 70; rot = -0.3 + 0.55 * fl; mode = 'gallop'; g = 0.55; }
+      else { x = 60; y = -60; rot = 0.25 * (1 - sm(ld)) - 0.04 * Math.sin(Math.PI * st); pivot = 40; sq = t < 1.35 ? 0.5 * ld : 0.5 * (1 - back(st)) + 0.5 * (1 - st) * 0; }
+      const p = P({ side: 1, gait: g, gaitMode: mode, sy: 1 - sq * 0.12, sx: 1 + sq * 0.1, eyes: 'sparkle', lookX: 0.6, lookY: -0.9 * look * (1 - fl), headTilt: -0.12 * look * (1 - fl), earDroop: -0.15 * look, tailPhase: t * 4, tailAmp: t > 0.7 && t < 1.2 ? 1.4 : 0.8 });
+      if (t > 1.35) { p.lookY = 0.3; p.eyes = t > 1.8 ? 'happy' : 'sparkle'; }
+      return { p, x, y, rot, pivot };
+    },
+  },
+  {
+    id: 'stretch', name: 'Big stretch', jp: 'のびー', dur: 4.6,
+    beats: [[0, 0.5, 'settle'], [0.5, 1.4, 'reach'], [1.4, 2.5, 'bow · yawn'], [2.5, 3.2, 'rock fwd'], [3.2, 4.6, 'shake · sit']],
+    stiff: ['The stretch is a front-facing squash (sy −12%, sx +10%) on one sine, with no shape change.', 'There is no play-bow (front down, rear up). That shape is what makes a stretch read as a cat stretch.', 'The in and out are symmetric with no hold. Real stretches hold at the peak.'],
+    change: ['Side-on play-bow: the chest lowers and the rear stays high, with a slow-in reach and a 1 s hold.', 'The yawn sits in the middle of the hold, with eyes squeezed and ears dropping back.', 'Rock forward to stretch the back legs, then a quick ear flick and settle.', 'This needs one new cat.js input: body pitch in the side view. The prototype fakes it with a canvas rotation.'],
+    prompt: '<b>Kling 3.0 Motion Control</b>\nReference video: a cat waking and doing a full front stretch then back-leg stretch, side-on, 5–8 s.\nCharacter image: the side-view still.\nPrompt: "white cartoon cat, pastel kawaii anime style, does a long lazy stretch with front paws forward and back raised, yawns, plain cream background, locked camera"',
+    now(t) {
+      const k = Math.sin(Math.PI * U.clamp((t - 0.6) / 3.2, 0, 1));
+      const p = idleBreath(P({}), t); p.sy *= 1 - k * 0.12; p.sx *= 1 + k * 0.1; p.pawL = p.pawR = 0.3 * k; p.pawLx = p.pawRx = 14 * k; if (k > 0.05) { p.eyes = 'closed'; p.mouth = 'yawn'; p.mouthOpen = k * 0.8; } p.headY = 8 * k; p.tailPhase = t * 2;
+      return { p };
+    },
+    next(t) {
+      const reach = Math.pow(seg(t, 0.5, 1.4), 1.6), out = sm(seg(t, 2.5, 3.0)), rock = Math.sin(Math.PI * seg(t, 2.6, 3.3)), yawn = Math.sin(Math.PI * seg(t, 1.6, 2.5));
+      const bow = reach * (1 - out);
+      const p = P({ side: 1, gait: 0.12, gaitMode: 'walk', bob: bow * 8, headY: bow * 10, sy: 1 - bow * 0.05, sx: 1 + bow * 0.06 + rock * 0.05,
+        eyes: bow > 0.4 || rock > 0.3 ? 'closed' : 'open', mouth: yawn > 0.05 ? 'yawn' : 'w', mouthOpen: yawn, earDroop: yawn * 0.45, tailPhase: t * 1.2, tailAmp: 0.4 + bow * 0.6, lookX: 0.5 });
+      const flick = Math.sin(Math.PI * seg(t, 3.5, 3.7)); p.earTwitchL = flick; p.earTwitchR = -flick * 0.6;
+      if (t > 3.6) { p.side = 1 - sm(seg(t, 3.9, 4.3)); }
+      return { p, rot: 0.2 * bow - 0.1 * rock, pivot: bow > rock ? 40 : -40 };
+    },
+  },
+  {
+    id: 'groom', name: 'Grooming', jp: 'けづくろい', dur: 3.6,
+    beats: [[0, 1.1, 'lick ×3'], [1.1, 1.75, 'wipe over ear'], [1.75, 2.75, 'lick ×3'], [2.75, 3.6, 'pause · blink']],
+    stiff: ['The paw bobs on a constant sine (7 rad/s) and the tongue runs on a separate sine (10 rad/s), so they never line up.', 'The paw stays by the cheek and never travels over the ear.', 'The head is still while licking.'],
+    change: ['Lick, lick, lick at about 2.7 Hz. Each lick dips the head and the tongue shows on the dip.', 'Then the wipe: the paw sweeps up over the ear and the head turns into it, pressing the ear flat.', 'A short pause with a slow blink before the next round.', 'Uses the existing pawR, pawRx, headTilt and tongue inputs only. No renderer change.'],
+    prompt: '<b>Kling 3.0 Motion Control</b>\nReference video: a cat sitting facing the camera, licking a front paw and wiping it over its face and ear, 5–8 s.\nCharacter image: the front-view sitting still.\nOrientation: image.\nPrompt: "white cartoon cat sitting facing camera, pastel kawaii anime style, licks its paw and washes its face, plain cream background"',
+    now(t) { const p = idleBreath(P({ pawR: 0.62 + Math.sin(t * 7) * 0.08, pawRx: -24, headTilt: -0.14, tongue: (Math.sin(t * 10) + 1) / 2, eyes: 'closed' }), t); return { p }; },
+    next(t) {
+      const p = idleBreath(P({ eyes: 'closed', blush: 0.5 }), t);
+      const licking = (t < 1.1) || (t > 1.75 && t < 2.75), wipe = seg(t, 1.1, 1.75), pause = t > 2.75;
+      if (licking) { const lt = t < 1.1 ? t : t - 1.75, ph = (lt * 2.7) % 1, dip = Math.sin(Math.PI * Math.min(1, ph / 0.55)) * (ph < 0.55 ? 1 : 0);
+        p.pawR = 0.6; p.pawRx = -22; p.headTilt = -0.16 - dip * 0.05; p.headY = dip * 4; p.tongue = dip; }
+      else if (!pause) { const w = Math.sin(Math.PI * wipe), e = sm(wipe);
+        p.pawR = 0.6 + w * 0.9; p.pawRx = -22 + e * 24 + w * 6; p.headTilt = -0.16 - w * 0.22; p.earTwitchR = w * 1.4; p.earDroop = w * 0.15; }
+      else { const b = Math.sin(Math.PI * seg(t, 2.95, 3.45)); p.pawR = 0.6 * (1 - sm(seg(t, 2.75, 2.95))); p.pawRx = -22; p.eyes = 'open'; p.blink = 1 - b; p.headTilt = -0.04; p.lookX = 0.1; }
+      return { p };
+    },
+  },
+  {
+    id: 'sleep', name: 'Sleeping loaf', jp: 'すやすや', dur: 6,
+    beats: [[0, 0.9, 'in'], [0.9, 2.2, 'out'], [2.2, 2.8, 'rest'], [2.8, 3.7, 'in'], [3.7, 5, 'out · ear flick'], [5, 6, 'rest']],
+    stiff: ['Breathing is one symmetric sine (0.25 Hz, about 15 breaths a minute), with no pause between breaths.', 'The breath scales the whole cat, so the head bobs up and down as if the cat were floating.', 'Nothing else moves for the whole sleep.'],
+    change: ['Breath at about 21 a minute: a 0.9 s in, a 1.3 s out, then a 0.6 s rest.', 'The head is counter-moved so the breath shows in the body, not the face.', 'An ear flicks, the tail tip twitches and the blush deepens a little on the out-breath. These are the small life signs.'],
+    prompt: '<b>Seedance / Kling image-to-video</b> (no motion reference needed)\nStart frame: the loaf still.\nPrompt: "white cartoon cat sleeping curled in a loaf on a cushion, pastel kawaii anime style, slow gentle breathing, one ear flicks, locked camera, 8 seconds"\nCount the breath frames and the flick timing from the result.',
+    now(t) { const p = P({ loaf: 1, eyes: 'closed', tailPhase: t * 0.6, tailAmp: 0.4, blush: 0.5, mouth: 'w', sy: 1 + Math.sin(t * 1.6) * 0.03 }); return { p, zzz: true }; },
+    next(t) {
+      const c = t % 2.8, inh = seg(c, 0, 0.9), exh = seg(c, 0.9, 2.2), b = c < 0.9 ? sm(inh) : 1 - sm(exh);
+      const p = P({ loaf: 1, eyes: 'closed', tailAmp: 0.3, blush: 0.5 + b * 0.15, mouth: 'w' });
+      p.sy = 1 + b * 0.022; p.sx = 1 + b * 0.012; p.headY = -b * 3.2;
+      p.tailPhase = 1 + Math.max(0, Math.sin(Math.PI * seg(t, 4.2, 4.5))) * 1.4;
+      p.earTwitchL = Math.sin(Math.PI * seg(t, 3.9, 4.05)) * 1.2;
+      return { p, zzz: true };
+    },
+  },
+];
+
+// ------- rendering -------
+const list = document.getElementById('list');
+let speed = 1, paused = false;
+const furSel = document.getElementById('fur');
+Object.entries(C.FURS).forEach(([k, f]) => { const o = document.createElement('option'); o.value = k; o.textContent = `${f.name} ${f.jp}`; furSel.appendChild(o); });
+furSel.onchange = () => { look.fur = furSel.value; };
+document.getElementById('speed').onclick = (e) => { speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.25 : 1; e.target.textContent = `Speed ${speed}×`; };
+document.getElementById('pause').onclick = (e) => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; e.target.classList.toggle('on', paused); };
+
+const BEAT_COLS = ['#ffd6e3', '#ffe9c7', '#dff3e4', '#e5ddff', '#d8ecff', '#ffe0d2'];
+const views = [];
+B.forEach((b) => {
+  const el = document.createElement('section'); el.className = 'card beh'; el.id = b.id;
+  el.innerHTML = `
+    <div class="beh-head"><h3>${b.name} <span class="muted small">${b.jp}</span></h3>
+      <button class="small exp">Export character still (PNG)</button></div>
+    <div class="stage">
+      <figure><figcaption><span>Now · in the game</span><span class="t" data-t="n"></span></figcaption><canvas class="cv" data-k="now"></canvas></figure>
+      <figure><figcaption><span style="color:var(--pink)">Proposed · reference-timed</span><span class="t" data-t="p"></span></figcaption><canvas class="cv" data-k="next"></canvas>
+        <div class="beats">${b.beats.map(([a, c, n], i) => `<span style="flex:${c - a};background:${BEAT_COLS[i % 6]}">${n}</span>`).join('')}<div class="head"></div></div></figure>
+    </div>
+    <div class="cols">
+      <div><h4>What looks stiff now</h4><ul>${b.stiff.map((s) => `<li>${s}</li>`).join('')}</ul></div>
+      <div><h4>What the proposal changes</h4><ul>${b.change.map((s) => `<li>${s}</li>`).join('')}</ul></div>
+    </div>
+    <details style="margin-top:12px"><summary>Reference clip to make in Higgsfield</summary><div class="prompt" style="margin-top:8px">${b.prompt}</div></details>`;
+  list.appendChild(el);
+  const cvs = el.querySelectorAll('canvas');
+  views.push({ b, el, cv: [cvs[0], cvs[1]], fol: [follower(), follower()], head: el.querySelector('.beats .head'), tt: el.querySelectorAll('.t') });
+  el.querySelector('.exp').onclick = () => exportStill(b);
+});
+
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.round(r.width * d), h = Math.round(r.height * d);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  return { w, h };
+}
+function scene(ctx, w, h, b) {
+  const z = b.zoom || 1, f = z < 1 ? 0.86 : 0.72, s = h / 300 * z;
+  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#fff3f1'); g.addColorStop(f, '#fde6ea'); g.addColorStop(f, '#f1d2c9'); g.addColorStop(1, '#e8c2b8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  if (b.perch) { const ph = 60 * s, px = w / 2 + 22 * s; ctx.fillStyle = '#d9a98f'; ctx.fillRect(px, h * f - ph, w - px, ph); ctx.fillStyle = '#c48f76'; ctx.fillRect(px, h * f - ph, w - px, 5 * s); }
+}
+function drawCat(ctx, w, h, r, t, fol, dt, zoom = 1) {
+  const s = h / 300 * zoom, gy0 = h * (zoom < 1 ? 0.86 : 0.72), gx = w / 2 + (r.x || 0) * s, gy = gy0 + (r.y || 0) * s;
+  const p = r.p; fol(p, (r.x || 0), dt);
+  // our own floor shadow, so rotations below do not tilt it
+  const lift = -(p.bob || 0) - (r.y ? 0 : 0);
+  ctx.fillStyle = 'rgba(70,35,50,0.14)'; ctx.beginPath(); ctx.ellipse(gx, gy + 2 * s, 74 * s * (1 + (p.loaf || 0) * 0.15) * (1 - Math.min(0.5, lift / 300)), 12 * s, 0, 0, TAU); ctx.fill();
+  p.noShadow = true;
+  ctx.save();
+  if (r.rot) { const f = p.flip || 1, px = gx + f * (r.pivot || 0) * s * (p.side > 0.5 ? 1.05 : 0.6); ctx.translate(px, gy); ctx.rotate(r.rot * f); ctx.translate(-px, -gy); }
+  C.draw(ctx, look, p, t, gx, gy, s);
+  ctx.restore();
+  if (r.dot) { ctx.fillStyle = 'rgba(255,40,90,0.9)'; ctx.beginPath(); ctx.arc(w / 2 + r.dot[0] * s, gy0 - 2 * s, 5 * s, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,90,130,0.25)'; ctx.beginPath(); ctx.arc(w / 2 + r.dot[0] * s, gy0 - 2 * s, 12 * s, 0, TAU); ctx.fill(); }
+  if (r.zzz) { ctx.fillStyle = 'rgba(120,140,230,0.7)'; ctx.font = `${Math.round(18 * s)}px "Yusei Magic", sans-serif`; const z = (t * 0.5) % 1; ctx.globalAlpha = 1 - z; ctx.fillText('z', gx + (40 + z * 30) * s, gy - (150 + z * 50) * s); ctx.globalAlpha = 1; }
+}
+function exportStill(b) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1024; const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fbf3ea'; ctx.fillRect(0, 0, 1024, 1024);
+  const front = b.id === 'groom' ? P({}) : b.id === 'sleep' ? P({ loaf: 1, eyes: 'closed', mouth: 'w', blush: 0.5 }) : P({ side: 1, gait: 0.05, gaitMode: 'walk', lookX: 0.8 });
+  C.draw(ctx, look, front, 0, 512, 800, 2.6);
+  const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `kotatsu-cat-${look.fur}-${b.id}-still.png`; a.click();
+}
+
+let T = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000) * speed; last = now;
+  if (!paused) T += dt;
+  views.forEach((v) => {
+    const r = v.el.getBoundingClientRect(); if (r.bottom < -50 || r.top > innerHeight + 50) return;
+    const t = T % v.b.dur;
+    ['now', 'next'].forEach((k, i) => {
+      const cv = v.cv[i], ctx = cv.getContext('2d'), { w, h } = fit(cv);
+      scene(ctx, w, h, v.b);
+      drawCat(ctx, w, h, v.b[k](t), T, v.fol[i], paused ? 0 : dt, v.b.zoom);
+      v.tt[i].textContent = `${t.toFixed(2)} / ${v.b.dur.toFixed(1)} s`;
+    });
+    v.head.style.left = `${(t / v.b.dur) * 100}%`;
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// for checking a single moment: lab.at(1.6) freezes every behaviour at that time
+window.lab = { at(t) { paused = true; T = t; }, play() { paused = false; },
+  // a contact sheet of one behaviour at the given times, both versions, for review
+  strip(id, times, which = 'next') {
+    const b = B.find((x) => x.id === id), cv = document.createElement('canvas'), W = 300, H = 225;
+    cv.width = W * times.length; cv.height = H; const ctx = cv.getContext('2d');
+    times.forEach((t, i) => { ctx.save(); ctx.translate(i * W, 0); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); scene(ctx, W, H, b); drawCat(ctx, W, H, b[which](t), t, () => {}, 0, b.zoom); ctx.fillStyle = '#5b3a4a'; ctx.font = 'bold 14px sans-serif'; ctx.fillText(`${which} ${t}s`, 8, 18); ctx.restore(); });
+    return cv;
+  } };
+</script>
+</body>
+</html>

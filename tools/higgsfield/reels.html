@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reels Concepts</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Yusei+Magic&family=Mochiy+Pop+One&display=swap">
+<link rel="stylesheet" href="hf.css">
+<style>
+.dirs { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; margin-top: 16px; }
+.phone { width: 100%; max-width: 300px; aspect-ratio: 9 / 16; margin: 0 auto; border-radius: 28px; border: 8px solid #2a1f33; overflow: hidden; background: #000; position: relative; }
+.phone canvas { width: 100%; height: 100%; display: block; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.shot { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 13px; background: var(--panel-2); cursor: pointer; }
+.shot.live { outline: 2px solid var(--pink); }
+.shot .tag { font-size: 11px; font-weight: 800; }
+.shot .tag.ai { color: var(--lav); } .shot .tag.real { color: var(--mint); }
+.dir h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><h1>Concept B · Reels with Higgsfield</h1><span class="pill mkt">Marketing only</span></header>
+  <nav class="tabs"><a href="index.html">Audit &amp; ranking</a><a href="motion-lab.html">A · Motion Lab</a><a href="reels.html" aria-current="page">B · Reels</a><a href="store-kit.html">C · Store kit</a></nav>
+  <p class="lede">Two directions for TikTok, Reels and Shorts, both made to drop into the studio's existing kinetic-text format. The mock phones play the storyboard live. <b>Purple shots</b> are what Higgsfield would generate; the mocks use stand-ins drawn from the game's own art. <b>Green shots</b> are real gameplay, drawn here by the game's renderer.</p>
+
+  <div class="dirs">
+    <section class="card dir" id="b1">
+      <h3>B1 · AI world, real cat <span class="pill game" style="background:var(--mint-bg)">Recommended</span></h3>
+      <p class="small muted">Higgsfield only makes the world around the cat: rain on the glass, a dusk skyline, steam off a mug. It never draws the cat itself. Every frame of the cat is real gameplay, so it can't go off-model. This also keeps the store and AI-disclosure questions simple.</p>
+      <div class="phone"><canvas id="cv1" width="540" height="960"></canvas></div>
+      <div class="board" id="sb1"></div>
+    </section>
+    <section class="card dir" id="b2">
+      <h3>B2 · Motion Control cat <span class="pill warn">Experimental</span></h3>
+      <p class="small muted">Kling Motion Control on Higgsfield takes a real cat video plus one still of our cat, and makes <i>our</i> cat do the real cat's moves, like a trending "cat jumps at cucumber" clip. It has big reach potential. The risks are drift (the head shape, extra legs, the face changing) and the need to label the clip as AI. Every clip needs a frame-by-frame check before it posts.</p>
+      <div class="phone"><canvas id="cv2" width="540" height="960"></canvas></div>
+      <div class="board" id="sb2"></div>
+    </section>
+  </div>
+
+  <h2>Prompts for the purple shots</h2>
+  <div class="grid2" id="prompts"></div>
+  <p class="small muted" style="margin-top:14px">Style words to keep in every prompt: <i>white cartoon cat, pastel kawaii, soft hand-painted anime style, warm lamplight</i>. Never name a studio or a film. Higgsfield's paid plans include commercial use. The free plan does not, and the watermark rules out free-plan output for posting.</p>
+  <footer>Mock only. The stand-in "AI" frames are the game's own painted room with camera moves and drawn rain, so you can judge the edit rhythm before spending credits.</footer>
+</div>
+<script src="../../js/util.js"></script>
+<script src="../../js/cat.js"></script>
+<script>
+'use strict';
+const C = NB.Cat, U = NB.U, TAU = Math.PI * 2;
+const look = { fur: 'shiro', eye: 'amber', age: 1, acc: { neck: 'suzu' } };
+const room = new Image(); room.src = '../../art/apartment-night.webp';
+const seg = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1), sm = (k) => k * k * (3 - 2 * k);
+const P = (o) => Object.assign(C.defaultPose(), o);
+
+function cover(ctx, W, H, zoom, fx, fy, blur) {
+  if (!room.complete || !room.naturalWidth) { ctx.fillStyle = '#3a2c48'; ctx.fillRect(0, 0, W, H); return; }
+  const iw = room.naturalWidth, ih = room.naturalHeight, k = Math.max(W / iw, H / ih) * zoom;
+  const dw = iw * k, dh = ih * k;
+  ctx.save(); if (blur) ctx.filter = `blur(${blur}px)`;
+  ctx.drawImage(room, (W - dw) * fx, (H - dh) * fy, dw, dh); ctx.restore();
+}
+const drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), l: 0.02 + Math.random() * 0.04, v: 0.25 + Math.random() * 0.5 }));
+function rain(ctx, W, H, t, a) {
+  ctx.save(); ctx.strokeStyle = `rgba(210,225,255,${0.45 * a})`; ctx.lineWidth = 2;
+  drops.forEach((d) => { const y = ((d.y + t * d.v) % 1) * H; ctx.beginPath(); ctx.moveTo(d.x * W, y); ctx.lineTo(d.x * W - 6, y + d.l * H); ctx.stroke(); });
+  ctx.restore();
+}
+function beads(ctx, W, H, t) {
+  ctx.save();
+  for (let i = 0; i < 40; i++) { const x = (Math.sin(i * 91.7) * 0.5 + 0.5) * W, y = ((Math.cos(i * 37.3) * 0.5 + 0.5) + t * 0.02 * (i % 3)) % 1 * H, r = 6 + (i % 5) * 4;
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.7)'); g.addColorStop(0.6, 'rgba(200,215,255,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.05)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+function sticker(ctx, W, text, y, size, t0, t, jp) {
+  const k = U.clamp((t - t0) / 0.35, 0, 1); if (k <= 0) return;
+  const s = 0.6 + 0.4 * (1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2));
+  ctx.save(); ctx.translate(W / 2, y); ctx.scale(s, s); ctx.rotate(-0.03);
+  ctx.font = `${size}px "Mochiy Pop One", "M PLUS Rounded 1c", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = size * 0.28; ctx.strokeStyle = jp ? '#ff5c8d' : '#ffffff'; ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = jp ? '#ffffff' : '#ff5c8d'; ctx.fillText(text, 0, 0); ctx.restore();
+}
+function tag(ctx, W, label, ai) {
+  ctx.save(); ctx.font = 'bold 22px "M PLUS Rounded 1c", sans-serif'; const w = ctx.measureText(label).width + 28;
+  ctx.fillStyle = ai ? 'rgba(106,79,196,0.92)' : 'rgba(21,122,90,0.92)'; U.rr(ctx, 18, 18, w, 38, 19); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(label, 32, 38); ctx.restore();
+}
+function cat(ctx, W, H, p, t, x, y, s) { C.draw(ctx, look, Object.assign(C.defaultPose(), p), t, x, y, s); }
+
+/* ---------- B1: AI world, real cat (12 s) ---------- */
+const B1 = [
+  { a: 0, b: 2.6, ai: true, name: 'Dusk window, dolly in', note: 'Higgsfield image-to-video from the painted room still, with a slow push toward the glass. No cat in frame.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.25 + 0.25 * sm(k), 0.5, 0.42); rain(ctx, W, H, t, 1); ctx.fillStyle = 'rgba(30,20,60,0.25)'; ctx.fillRect(0, 0, W, H); sticker(ctx, W, '雨の日は…', H * 0.3, 70, 0.3, t, true); } },
+  { a: 2.6, b: 6.4, ai: false, name: 'Cat asleep on the window seat', note: 'Real capture: the sleeping loaf on the window seat while it rains in the game.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.6, 0.5, 0.62); rain(ctx, W, H, t, 0.4);
+      const b = (t % 2.8) < 0.9 ? sm(seg(t % 2.8, 0, 0.9)) : 1 - sm(seg(t % 2.8, 0.9, 2.2));
+      cat(ctx, W, H, { loaf: 1, eyes: 'closed', mouth: 'w', blush: 0.6, sy: 1 + b * 0.022, headY: -b * 3, tailAmp: 0.3 }, t, W * 0.5, H * 0.74, 1.15);
+      sticker(ctx, W, 'when it\'s raining', H * 0.16, 44, 2.8, t); sticker(ctx, W, '& you have nowhere to be', H * 0.23, 40, 3.3, t); } },
+  { a: 6.4, b: 8.2, ai: true, name: 'Macro rain on glass', note: 'Higgsfield text-to-video: macro raindrops on a window, pink city bokeh. A match cut on the bokeh.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 2.2 - 0.2 * k, 0.35, 0.3, 14); ctx.fillStyle = 'rgba(255,160,200,0.12)'; ctx.fillRect(0, 0, W, H); beads(ctx, W, H, t); } },
+  { a: 8.2, b: 12, ai: false, name: 'Wake-up stretch + title', note: 'Real capture: the Motion Lab play-bow stretch (Concept A) as the payoff, then the end card.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.6, 0.5, 0.62);
+      const s = 1.05, x = W * 0.5, y = H * 0.74, bow = Math.pow(seg(k, 0.05, 0.4), 1.6) * (1 - sm(seg(k, 0.6, 0.75))), yawn = Math.sin(Math.PI * seg(k, 0.2, 0.55));
+      ctx.save(); const px = x + 40 * s * 1.05; ctx.translate(px, y); ctx.rotate(0.2 * bow); ctx.translate(-px, -y);
+      cat(ctx, W, H, { side: 1, gait: 0.12, gaitMode: 'walk', bob: bow * 8, headY: bow * 10, eyes: bow > 0.4 ? 'closed' : 'open', mouth: yawn > 0.05 ? 'yawn' : 'w', mouthOpen: yawn, earDroop: yawn * 0.4, lookX: 0.5, tailAmp: 0.5 + bow * 0.5 }, t, x, y, s);
+      ctx.restore();
+      if (k > 0.72) { ctx.fillStyle = `rgba(255,246,249,${0.85 * sm(seg(k, 0.72, 0.85))})`; ctx.fillRect(0, 0, W, H); sticker(ctx, W, 'こたつねこ', H * 0.42, 86, 11.0, t, true); sticker(ctx, W, 'Kotatsu Cat', H * 0.52, 46, 11.25, t); } } },
+];
+/* ---------- B2: Motion Control cat (10 s) ---------- */
+const B2 = [
+  { a: 0, b: 2.4, ai: false, name: 'Hook: real gameplay', note: 'Real capture: the cat sees the cucumber prop (a new decor item idea) and freezes.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.6, 0.5, 0.62); cat(ctx, W, H, { eyes: 'surprised', mouthOpen: 0.3, earDroop: -0.2 }, t, W * 0.42, H * 0.74, 1.1); cuke(ctx, W * 0.78, H * 0.75); sticker(ctx, W, 'POV: a cucumber', H * 0.18, 48, 0.3, t); } },
+  { a: 2.4, b: 6.6, ai: true, name: 'Motion Control: the leap', note: 'Kling Motion Control: a real "cat leaps at cucumber" clip as the motion, our cat as the character. In the real version Kling renders the cat; here the game draws a stand-in.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.6, 0.5, 0.62); const j = seg(k, 0.15, 0.55), x = W * (0.42 - 0.25 * sm(j)), y = H * 0.74 - Math.sin(Math.PI * j) * 230;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-0.3 * Math.sin(Math.PI * j)); ctx.translate(-x, -y);
+      cat(ctx, W, H, { eyes: k < 0.6 ? 'surprised' : 'dizzy', mouthOpen: 0.6, pawL: j > 0 && j < 1 ? 1 : 0, pawR: j > 0 && j < 1 ? 1 : 0, earDroop: 0.5, sy: 1.08 }, t, x, y, 1.1); ctx.restore();
+      cuke(ctx, W * 0.78, H * 0.75); ctx.fillStyle = 'rgba(106,79,196,0.10)'; ctx.fillRect(0, 0, W, H); sticker(ctx, W, 'にゃっ！？', H * 0.2, 80, 3.0, t, true); } },
+  { a: 6.6, b: 10, ai: false, name: 'Payoff: real gameplay', note: 'Real capture: a sulk, then the cat warily sniffs it. The caption carries an "AI-assisted" label for the middle shot.',
+    draw(ctx, W, H, t, k) { cover(ctx, W, H, 1.6, 0.5, 0.62); cat(ctx, W, H, { eyes: k < 0.5 ? 'closed' : 'open', mouth: 'flat', earDroop: 0.35, flip: -1, lookX: 0.6, headTilt: -0.08 }, t, W * 0.25, H * 0.74, 1.1); cuke(ctx, W * 0.78, H * 0.75); sticker(ctx, W, 'ぷいっ', H * 0.2, 80, 7.0, t, true); sticker(ctx, W, '(it was a cucumber)', H * 0.27, 38, 7.4, t); } },
+];
+function cuke(ctx, x, y) { ctx.save(); ctx.translate(x, y - 14); ctx.rotate(-0.15); ctx.fillStyle = '#5fae55'; ctx.strokeStyle = '#2f6d33'; ctx.lineWidth = 4; U.rr(ctx, -70, -18, 140, 36, 18); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,0.35)'; U.rr(ctx, -55, -11, 90, 7, 4); ctx.fill(); ctx.restore(); }
+
+const PROMPTS = [
+  ['B1 · shot 1 · Dusk window', 'Seedance or Kling image-to-video', 'Start frame: the painted apartment still (art/apartment-night.webp, cropped 9:16).\n"cosy pastel anime apartment at dusk, rain streaking down a large window, Tokyo skyline lights glowing pink and blue, slow camera dolly toward the window, soft hand-painted style, no people, no animals"\n5 s, 9:16. Camera preset: slow push-in.'],
+  ['B1 · shot 3 · Macro rain', 'Text-to-video', '"extreme close-up of raindrops on a window pane at night, soft pink and lavender city bokeh behind, gentle focus pull, dreamy pastel palette, hand-painted anime look"\n4 s, 9:16.'],
+  ['B1 · extra · Kotatsu steam', 'Image-to-video', 'Start frame: a kotatsu table still (a new Higgsfield image).\n"steam curling from a cup of tea on a kotatsu table, warm lamplight, pastel kawaii room, slow orbit, no characters"\nUse it as a cosy transition between gameplay beats.'],
+  ['B2 · shot 2 · Motion Control', 'Kling 3.0 Motion Control', 'Motion video: a real cat jumping back from a cucumber. It must be your own footage or properly licensed, not a viral clip someone else filmed.\nCharacter image: the front-view still exported from the Motion Lab.\nOrientation: image (keeps our framing).\n"white cartoon cat with a round mochi-shaped head, pastel kawaii anime style, leaps backwards in surprise, cosy room"'],
+];
+
+function setup(id, sbId, shots) {
+  const cv = document.getElementById(id), ctx = cv.getContext('2d'), dur = shots[shots.length - 1].b, sb = document.getElementById(sbId);
+  let offset = 0;
+  shots.forEach((s, i) => { const d = document.createElement('div'); d.className = 'shot'; d.innerHTML = `<div class="tag ${s.ai ? 'ai' : 'real'}">${i + 1} · ${s.ai ? 'HIGGSFIELD' : 'REAL GAMEPLAY'} · ${(s.b - s.a).toFixed(1)} s</div><b>${s.name}</b><div class="muted">${s.note}</div>`; d.onclick = () => { offset = s.a - (performance.now() / 1000 % dur) + 0.01; }; sb.appendChild(d); s.el = d; });
+  return (now) => {
+    const t = ((now / 1000 + offset) % dur + dur) % dur, s = shots.find((x) => t >= x.a && t < x.b) || shots[0], k = (t - s.a) / (s.b - s.a);
+    ctx.clearRect(0, 0, cv.width, cv.height); s.draw(ctx, cv.width, cv.height, t, k);
+    tag(ctx, cv.width, s.ai ? 'Higgsfield shot (stand-in)' : 'Real gameplay', s.ai);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(0, cv.height - 6, cv.width * t / dur, 6);
+    shots.forEach((x) => x.el.classList.toggle('live', x === s));
+  };
+}
+const pr = document.getElementById('prompts');
+PROMPTS.forEach(([n, m, p]) => { const d = document.createElement('div'); d.className = 'card'; d.innerHTML = `<h3>${n}</h3><div class="small muted" style="margin-bottom:6px">${m}</div><div class="prompt">${p}</div>`; pr.appendChild(d); });
+const r1 = setup('cv1', 'sb1', B1), r2 = setup('cv2', 'sb2', B2);
+(function loop(now) { r1(now); r2(now); requestAnimationFrame(loop); })(performance.now());
+</script>
+</body>
+</html>
