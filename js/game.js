@@ -3732,7 +3732,7 @@
 
   /* ---------- bug reports ---------- */
   // where reports go: GitHub issues, plus an email address if one is set here
-  const SUPPORT_EMAIL = '';
+  const SUPPORT_EMAIL = 'kyle.howlett.apple@hotmail.com';
   const BUG_REPO = 'https://github.com/LucidBruhhh/nyan-biyori/issues/new';
   // the last few errors, so a report can say what went wrong
   const errLog = [];
