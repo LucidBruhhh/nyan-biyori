@@ -3409,11 +3409,13 @@
     } else if (shopTab === 'capsule') {
       body = capsuleHTML();
     } else if (shopTab === 'support') {
+      // on the web the packs are a preview: no buy buttons that lead nowhere
+      const live = NB.Store.available();
       body = `<p class="sub">Kotatsu Cat is free with no ads. These optional packs help the game keep growing. Nothing here ever affects ${st.name}'s care, needs or love.</p>
-        <div class="store">${NB.Store.PRODUCTS.map((p) => { const owned = p.once && st.supporter; return `<button class="store-item ${p.id === 'supporter' ? 'feat' : ''}" data-buy="${p.id}" ${owned ? 'disabled' : ''}>
+        ${live ? '' : '<p class="store-note">🌸 A sneak peek! Support packs arrive with the App Store and Google Play release.</p>'}
+        <div class="store">${NB.Store.PRODUCTS.map((p) => { const owned = p.once && st.supporter; return `<button class="store-item ${p.id === 'supporter' ? 'feat' : ''} ${live || owned ? '' : 'preview'}" data-buy="${p.id}" ${owned || !live ? 'disabled' : ''}>
           <div class="ic">${p.id === 'supporter' ? '💝' : p.koban > 500 ? '🏺' : '👛'}</div><div class="nm"><b>${p.jp}</b><small>${p.en}</small><p class="desc">${p.desc}</p></div>
-          <span class="price real">${owned ? 'Owned ✓' : p.price}</span></button>`; }).join('')}</div>
-        ${NB.Store.available() ? '' : '<p class="sub center">Purchases open with the App Store and Google Play release.</p>'}`;
+          <span class="price real">${owned ? 'Owned ✓' : live ? p.price : `${p.price}<small>in the app</small>`}</span></button>`; }).join('')}</div>`;
     } else {
       body = picksHTML() + `<button class="btn ghost arrange-btn" data-ui="arrange">🛋 もようがえ Arrange your room${unlocked('arrange') ? '' : ' · day 6'}</button><div class="grid decor">${D.DECOR.map((d) => {
         const owned = st.decor.includes(d.id), hid = st.hidden.includes(d.id);
