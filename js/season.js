@@ -22,10 +22,9 @@ NB.Season = (function () {
     return special[tier] || { coins: 60 };
   }
 
-  // NOTE: launch-preview dates so the event can be played now. Hanami belongs to spring:
-  // set the real window (e.g. 2027-03-20 to 2027-05-05) before the App Store launch.
+  // Hanami belongs to spring: late March to Golden Week. Test it any time with ?season=hanami
   const SEASONS = [
-    { id: 'hanami', jp: 'はなみまつり', en: 'Hanami Festival', emoji: '🌸', start: '2026-11-01', end: '2026-12-31', free: hanamiFree, premium: hanamiPremium,
+    { id: 'hanami', jp: 'はなみまつり', en: 'Hanami Festival', emoji: '🌸', start: '2027-03-20', end: '2027-05-05', free: hanamiFree, premium: hanamiPremium,
       blurb: 'Cherry blossom season! Earn sakura points by playing and caring for your cat, and unlock festival keepsakes.' },
   ];
 
