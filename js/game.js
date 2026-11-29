@@ -3814,7 +3814,7 @@
       <div class="btnrow"><button class="btn ghost" data-ui="export">Copy backup code</button><button class="btn ghost" data-ui="import">Restore from code</button></div>
       <button class="btn danger" data-ui="reset">Start over…</button>
       ${DEV ? '<div class="btnrow"><button class="btn ghost" data-ui="dev-coins">+1000 koban</button><button class="btn ghost" data-ui="dev-lv">+1 level</button><button class="btn ghost" data-ui="dev-low">Low needs</button><button class="btn ghost" data-ui="dev-bond">+15 bond</button><button class="btn ghost" data-ui="dev-gift">Gift</button><button class="btn ghost" data-ui="dev-day">Next day</button></div>' : ''}
-      <p class="credits">こたつねこ · Kotatsu Cat v1.0<br>Built by Lucid Form 🐾<br>Music and most sounds are generated live in code. Cat voices: BigSoundBank (CC0), with thanks. Radio: “Snowy Chillstep” and the Chill Dubstep station by Alien Instinct. No ads, no tracking.</p>`;
+      <p class="credits">こたつねこ · Kotatsu Cat v1.0<br>Built by Lucid Form 🐾 · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a><br>Music and most sounds are generated live in code. Cat voices: BigSoundBank (CC0), with thanks. Radio: “Snowy Chillstep” and the Chill Dubstep station by Alien Instinct. No ads, no tracking.</p>`;
     openSheet('Settings', 'せってい', html, (sh) => {
       sh.querySelectorAll('[data-amb]').forEach((r) => r.addEventListener('input', () => { const m = Object.assign({}, ambMix()); m[r.dataset.amb] = +r.value; st.settings.amb = m; if (cozy.on) A.setAmbience(m); }));
       sh.querySelectorAll('[data-amb]').forEach((r) => r.addEventListener('change', save));

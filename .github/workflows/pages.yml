@@ -28,7 +28,7 @@ jobs:
       - name: Collect the game files
         run: |
           mkdir site
-          cp index.html manifest.webmanifest sw.js .nojekyll site/
+          cp index.html privacy.html manifest.webmanifest sw.js .nojekyll site/
           cp -r css js art audio icons site/
           mkdir site/stream
           cp -r stream/index.html stream/css stream/js stream/art stream/audio stream/icons site/stream/
