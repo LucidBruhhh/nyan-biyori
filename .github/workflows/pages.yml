@@ -1,0 +1,39 @@
+# Publishes only what players need: the game, its art and audio, and the stream overlay.
+# Studio, concept pages, notes and the native projects stay in the repo but off the website.
+# Needs Settings › Pages › Source set to "GitHub Actions".
+name: Deploy game to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the game files
+        run: |
+          mkdir site
+          cp index.html manifest.webmanifest sw.js .nojekyll site/
+          cp -r css js art audio icons site/
+          mkdir site/stream
+          cp -r stream/index.html stream/css stream/js stream/art stream/audio stream/icons site/stream/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
